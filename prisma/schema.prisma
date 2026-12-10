@@ -1,0 +1,850 @@
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  url        = env("DATABASE_URL")
+  extensions = [pg_trgm]
+}
+
+// ============================================================================
+// Enums
+// ============================================================================
+
+enum Role {
+  admin
+  doctor
+  receptionist
+  superadmin
+}
+
+enum UserStatus {
+  active
+  invited
+  deactivated
+}
+
+enum PlanTier {
+  trial
+  solo
+  clinic
+  multi
+}
+
+enum SubscriptionStatus {
+  trialing
+  active
+  payment_failed
+  read_only
+  halted
+  cancelled
+}
+
+enum ConsultMode {
+  clinic
+  video
+  both
+}
+
+enum Gender {
+  male
+  female
+  other
+}
+
+enum AppointmentType {
+  clinic
+  video
+}
+
+enum AppointmentStatus {
+  held
+  pending_payment
+  booked
+  checked_in
+  in_consultation
+  completed
+  no_show
+  cancelled
+}
+
+enum AppointmentSource {
+  online
+  walk_in
+  reception
+}
+
+enum AppointmentPaymentStatus {
+  unpaid
+  paid
+  refunded
+  partially_refunded
+}
+
+enum VisitStatus {
+  draft
+  finalised
+}
+
+enum PrescriptionStatus {
+  draft
+  final
+  superseded
+}
+
+enum FoodTiming {
+  before_food
+  after_food
+  with_food
+  empty_stomach
+  any
+}
+
+enum ReportKind {
+  blood_test
+  x_ray
+  scan
+  ecg
+  prescription
+  other
+}
+
+enum UploadedBy {
+  staff
+  patient
+}
+
+enum FileStatus {
+  pending
+  attached
+  deleted
+}
+
+enum PaymentMethod {
+  upi
+  card
+  cash
+  netbanking
+  razorpay
+}
+
+enum PaymentStatus {
+  pending
+  captured
+  failed
+}
+
+enum RefundStatus {
+  none
+  partial
+  full
+}
+
+enum RefundItemStatus {
+  pending
+  processed
+  failed
+}
+
+enum NotificationChannel {
+  whatsapp
+  sms
+  email
+}
+
+enum NotificationStatus {
+  queued
+  sent
+  delivered
+  failed
+}
+
+enum ConsentType {
+  teleconsult
+  data_processing
+  whatsapp
+}
+
+enum DataRequestType {
+  export
+  delete
+  withdraw_consent
+}
+
+enum DataRequestStatus {
+  pending
+  in_progress
+  completed
+  rejected
+}
+
+enum VideoEndReason {
+  completed
+  switched_to_phone
+  failed
+}
+
+// ============================================================================
+// Core Multi-Tenant & Auth Models
+// ============================================================================
+
+model Clinic {
+  id                        String             @id @default(cuid())
+  slug                      String             @unique
+  name                      String
+  phone                     String
+  email                     String
+  address                   String
+  city                      String
+  about                     String?
+  gstNumber                 String?            @map("gst_number")
+  timezone                  String             @default("Asia/Kolkata")
+  logoFileId                String?            @map("logo_file_id")
+  letterheadNote            String?            @map("letterhead_note")
+  onboardingStep            Int                @default(0) @map("onboarding_step")
+  onboardingDone            Boolean            @default(false) @map("onboarding_done")
+  plan                      PlanTier           @default(trial)
+  subscriptionStatus        SubscriptionStatus @default(trialing) @map("subscription_status")
+  trialEndsAt               DateTime?          @map("trial_ends_at")
+  renewsAt                  DateTime?          @map("renews_at")
+  doctorLimit               Int                @default(2) @map("doctor_limit")
+  reminder24h               Boolean            @default(true) @map("reminder_24h")
+  reminder1h                Boolean            @default(true) @map("reminder_1h")
+  followUpReminder          Boolean            @default(true) @map("follow_up_reminder")
+  cancellationWindowHours   Int                @default(4) @map("cancellation_window_hours")
+  refundPercentInsideWindow Int                @default(50) @map("refund_percent_inside_window")
+  refundPercentOutsideWindow Int               @default(100) @map("refund_percent_outside_window")
+  flagAiDictation           Boolean            @default(false) @map("flag_ai_dictation")
+  flagTvMode                Boolean            @default(true) @map("flag_tv_mode")
+  bookingWindowDays         Int                @default(30) @map("booking_window_days")
+  createdAt                 DateTime           @default(now()) @map("created_at")
+  updatedAt                 DateTime           @updatedAt @map("updated_at")
+
+  users         User[]
+  doctors       Doctor[]
+  patients      Patient[]
+  appointments  Appointment[]
+  visits        Visit[]
+  prescriptions Prescription[]
+  files         File[]
+  attachments   Attachment[]
+  payments      Payment[]
+  notifications Notification[]
+  auditLogs     AuditLog[]
+  medicines     Medicine[]
+  slotHolds     SlotHold[]
+  subscriptions Subscription[]
+  invoices      Invoice[]
+  dataRequests  DataRequest[]
+
+  @@map("clinics")
+}
+
+model User {
+  id               String     @id @default(cuid())
+  clinicId         String?    @map("clinic_id")
+  name             String
+  email            String     @unique
+  passwordHash     String?    @map("password_hash")
+  role             Role
+  twoFactorEnabled Boolean    @default(false) @map("two_factor_enabled")
+  totpSecretEnc    String?    @map("totp_secret_enc")
+  status           UserStatus @default(active)
+  inviteToken      String?    @unique @map("invite_token")
+  inviteExpiresAt  DateTime?  @map("invite_expires_at")
+  resetTokenHash   String?    @unique @map("reset_token_hash")
+  resetExpiresAt   DateTime?  @map("reset_expires_at")
+  failedAttempts   Int        @default(0) @map("failed_attempts")
+  lockedUntil      DateTime?  @map("locked_until")
+  createdAt        DateTime   @default(now()) @map("created_at")
+  updatedAt        DateTime   @updatedAt @map("updated_at")
+
+  clinic         Clinic?         @relation(fields: [clinicId], references: [id])
+  doctor         Doctor?
+  refreshTokens  RefreshToken[]
+  authChallenges AuthChallenge[]
+  backupCodes    BackupCode[]
+  auditLogs      AuditLog[]
+
+  @@index([clinicId])
+  @@map("users")
+}
+
+model RefreshToken {
+  id         String    @id @default(cuid())
+  userId     String    @map("user_id")
+  tokenHash  String    @unique @map("token_hash")
+  familyId   String    @map("family_id")
+  userAgent  String?   @map("user_agent")
+  ip         String?
+  expiresAt  DateTime  @map("expires_at")
+  lastUsedAt DateTime  @default(now()) @map("last_used_at")
+  revokedAt  DateTime? @map("revoked_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([familyId])
+  @@map("refresh_tokens")
+}
+
+model AuthChallenge {
+  id        String    @id @default(cuid())
+  userId    String    @map("user_id")
+  kind      String    @default("login_2fa")
+  secretEnc String?   @map("secret_enc")
+  expiresAt DateTime  @map("expires_at")
+  usedAt    DateTime? @map("used_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("auth_challenges")
+}
+
+model BackupCode {
+  id        String    @id @default(cuid())
+  userId    String    @map("user_id")
+  codeHash  String    @map("code_hash")
+  usedAt    DateTime? @map("used_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("backup_codes")
+}
+
+// ============================================================================
+// Doctors & Scheduling
+// ============================================================================
+
+model Doctor {
+  id              String   @id @default(cuid())
+  clinicId        String   @map("clinic_id")
+  userId          String?  @unique @map("user_id")
+  name            String
+  specialty       String
+  qualification   String
+  registrationNo  String   @map("registration_no")
+  council         String?
+  feeClinic       Int      @map("fee_clinic_paise")
+  feeVideo        Int      @map("fee_video_paise")
+  slotMinutes     Int      @default(15) @map("slot_minutes")
+  bio             String?
+  signatureFileId String?  @map("signature_file_id")
+  active          Boolean  @default(true)
+  color           String   @default("#0f766e")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  clinic         Clinic          @relation(fields: [clinicId], references: [id])
+  user           User?           @relation(fields: [userId], references: [id])
+  scheduleBlocks ScheduleBlock[]
+  leaves         Leave[]
+  appointments   Appointment[]
+  visits         Visit[]
+  prescriptions  Prescription[]
+  rxTemplates    RxTemplate[]
+  slotHolds      SlotHold[]
+
+  @@index([clinicId])
+  @@map("doctors")
+}
+
+model ScheduleBlock {
+  id          String      @id @default(cuid())
+  doctorId    String      @map("doctor_id")
+  weekday     Int // 0 = Sunday .. 6 = Saturday
+  start       String // HH:mm in clinic timezone
+  end         String // HH:mm in clinic timezone
+  mode        ConsultMode @default(both)
+  slotMinutes Int         @default(15) @map("slot_minutes")
+
+  doctor Doctor @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+
+  @@index([doctorId, weekday])
+  @@map("schedule_blocks")
+}
+
+model Leave {
+  id        String   @id @default(cuid())
+  doctorId  String   @map("doctor_id")
+  from      String // YYYY-MM-DD in clinic timezone
+  to        String // YYYY-MM-DD in clinic timezone
+  reason    String?
+  createdAt DateTime @default(now()) @map("created_at")
+
+  doctor Doctor @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+
+  @@index([doctorId])
+  @@map("leaves")
+}
+
+model SlotHold {
+  id        String          @id @default(cuid())
+  clinicId  String          @map("clinic_id")
+  doctorId  String          @map("doctor_id")
+  startAt   DateTime        @map("start_at")
+  endAt     DateTime        @map("end_at")
+  type      AppointmentType
+  expiresAt DateTime        @map("expires_at")
+  createdAt DateTime        @default(now()) @map("created_at")
+
+  clinic Clinic @relation(fields: [clinicId], references: [id])
+  doctor Doctor @relation(fields: [doctorId], references: [id])
+
+  @@index([doctorId, startAt])
+  @@index([expiresAt])
+  @@map("slot_holds")
+}
+
+// ============================================================================
+// Patients, Appointments & Visits
+// ============================================================================
+
+model Patient {
+  id            String    @id @default(cuid())
+  clinicId      String    @map("clinic_id")
+  name          String
+  phone         String // E.164 (+91...)
+  dob           String? // YYYY-MM-DD
+  ageYears      Int?      @map("age_years")
+  gender        Gender
+  bloodGroup    String?   @map("blood_group")
+  allergiesEnc  String?   @map("allergies_enc")
+  conditionsEnc String?   @map("conditions_enc")
+  email         String?
+  abhaId        String?   @map("abha_id")
+  lastVisitAt   DateTime? @map("last_visit_at")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  clinic        Clinic         @relation(fields: [clinicId], references: [id])
+  appointments  Appointment[]
+  visits        Visit[]
+  prescriptions Prescription[]
+  attachments   Attachment[]
+  payments      Payment[]
+  notifications Notification[]
+  consents      Consent[]
+  dataRequests  DataRequest[]
+
+  @@index([clinicId, phone])
+  @@map("patients")
+}
+
+model Appointment {
+  id            String                   @id @default(cuid())
+  clinicId      String                   @map("clinic_id")
+  doctorId      String                   @map("doctor_id")
+  patientId     String                   @map("patient_id")
+  startAt       DateTime                 @map("start_at")
+  endAt         DateTime                 @map("end_at")
+  type          AppointmentType
+  status        AppointmentStatus        @default(booked)
+  source        AppointmentSource        @default(reception)
+  token         Int?
+  checkedInAt   DateTime?                @map("checked_in_at")
+  holdExpiresAt DateTime?                @map("hold_expires_at")
+  paymentStatus AppointmentPaymentStatus @default(unpaid) @map("payment_status")
+  fee           Int                      @map("fee_paise")
+  consentAt     DateTime?                @map("consent_at")
+  reason        String?
+  createdAt     DateTime                 @default(now()) @map("created_at")
+  updatedAt     DateTime                 @updatedAt @map("updated_at")
+
+  clinic        Clinic         @relation(fields: [clinicId], references: [id])
+  doctor        Doctor         @relation(fields: [doctorId], references: [id])
+  patient       Patient        @relation(fields: [patientId], references: [id])
+  visit         Visit?
+  payments      Payment[]
+  paymentOrders PaymentOrder[]
+  videoSession  VideoSession?
+  notifications Notification[]
+
+  @@index([clinicId, startAt])
+  @@index([doctorId, startAt])
+  @@index([patientId])
+  @@map("appointments")
+}
+
+model Visit {
+  id             String      @id @default(cuid())
+  clinicId       String      @map("clinic_id")
+  appointmentId  String?     @unique @map("appointment_id")
+  patientId      String      @map("patient_id")
+  doctorId       String      @map("doctor_id")
+  date           DateTime    @default(now())
+  vitals         Json        @default("{}")
+  complaintsEnc  String?     @map("complaints_enc")
+  examinationEnc String?     @map("examination_enc")
+  diagnosisEnc   String?     @map("diagnosis_enc")
+  notesEnc       String?     @map("notes_enc")
+  status         VisitStatus @default(draft)
+  followUpDate   String?     @map("follow_up_date") // YYYY-MM-DD
+  createdAt      DateTime    @default(now()) @map("created_at")
+  updatedAt      DateTime    @updatedAt @map("updated_at")
+
+  clinic        Clinic         @relation(fields: [clinicId], references: [id])
+  appointment   Appointment?   @relation(fields: [appointmentId], references: [id])
+  patient       Patient        @relation(fields: [patientId], references: [id])
+  doctor        Doctor         @relation(fields: [doctorId], references: [id])
+  prescriptions Prescription[]
+  attachments   Attachment[]
+
+  @@index([clinicId, patientId])
+  @@index([doctorId])
+  @@map("visits")
+}
+
+// ============================================================================
+// Prescriptions & Medicines
+// ============================================================================
+
+model Prescription {
+  id           String             @id @default(cuid())
+  clinicId     String             @map("clinic_id")
+  visitId      String             @map("visit_id")
+  patientId    String             @map("patient_id")
+  doctorId     String             @map("doctor_id")
+  version      Int                @default(1)
+  status       PrescriptionStatus @default(draft)
+  advice       String             @default("")
+  followUpDate String?            @map("follow_up_date")
+  pdfFileId    String?            @map("pdf_file_id")
+  sentVia      Json               @default("[]") @map("sent_via")
+  finalisedAt  DateTime?          @map("finalised_at")
+  createdAt    DateTime           @default(now()) @map("created_at")
+  updatedAt    DateTime           @updatedAt @map("updated_at")
+
+  clinic  Clinic             @relation(fields: [clinicId], references: [id])
+  visit   Visit              @relation(fields: [visitId], references: [id])
+  patient Patient            @relation(fields: [patientId], references: [id])
+  doctor  Doctor             @relation(fields: [doctorId], references: [id])
+  items   PrescriptionItem[]
+
+  @@unique([visitId, version])
+  @@index([clinicId, patientId])
+  @@map("prescriptions")
+}
+
+model PrescriptionItem {
+  id             String     @id @default(cuid())
+  prescriptionId String     @map("prescription_id")
+  medicineId     String?    @map("medicine_id")
+  medicine       String
+  strength       String?
+  form           String?
+  dose           String
+  timing         FoodTiming @default(after_food)
+  days           Int
+  instructions   String?
+  aiDraft        Boolean    @default(false) @map("ai_draft")
+  unmatched      Boolean    @default(false)
+  sortOrder      Int        @default(0) @map("sort_order")
+
+  prescription Prescription @relation(fields: [prescriptionId], references: [id], onDelete: Cascade)
+  medicineRef  Medicine?    @relation(fields: [medicineId], references: [id])
+
+  @@index([prescriptionId])
+  @@map("prescription_items")
+}
+
+model Medicine {
+  id        String   @id @default(cuid())
+  clinicId  String?  @map("clinic_id") // null = global master list
+  name      String
+  generic   String?
+  strength  String
+  form      String
+  favourite Boolean  @default(false)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  clinic            Clinic?            @relation(fields: [clinicId], references: [id])
+  prescriptionItems PrescriptionItem[]
+
+  @@index([clinicId])
+  @@map("medicines")
+}
+
+model RxTemplate {
+  id        String   @id @default(cuid())
+  doctorId  String   @map("doctor_id")
+  name      String
+  items     Json     @default("[]")
+  advice    String   @default("")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  doctor Doctor @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+
+  @@index([doctorId])
+  @@map("rx_templates")
+}
+
+// ============================================================================
+// Files & Attachments
+// ============================================================================
+
+model File {
+  id         String     @id @default(cuid())
+  clinicId   String     @map("clinic_id")
+  s3Key      String     @unique @map("s3_key")
+  name       String
+  mime       String
+  size       Int
+  status     FileStatus @default(pending)
+  isPublic   Boolean    @default(false) @map("is_public")
+  createdAt  DateTime   @default(now()) @map("created_at")
+  attachedAt DateTime?  @map("attached_at")
+
+  clinic      Clinic       @relation(fields: [clinicId], references: [id])
+  attachments Attachment[]
+
+  @@index([clinicId])
+  @@index([status, createdAt])
+  @@map("files")
+}
+
+model Attachment {
+  id         String     @id @default(cuid())
+  clinicId   String     @map("clinic_id")
+  patientId  String     @map("patient_id")
+  visitId    String?    @map("visit_id")
+  fileId     String     @map("file_id")
+  name       String
+  mime       String
+  size       Int
+  kind       ReportKind @default(other)
+  uploadedBy UploadedBy @default(staff) @map("uploaded_by")
+  createdAt  DateTime   @default(now()) @map("created_at")
+
+  clinic  Clinic  @relation(fields: [clinicId], references: [id])
+  patient Patient @relation(fields: [patientId], references: [id])
+  visit   Visit?  @relation(fields: [visitId], references: [id])
+  file    File    @relation(fields: [fileId], references: [id])
+
+  @@index([clinicId, patientId])
+  @@index([visitId])
+  @@map("attachments")
+}
+
+// ============================================================================
+// Payments, Refunds, Subscriptions & Invoices
+// ============================================================================
+
+model PaymentOrder {
+  id              String   @id @default(cuid())
+  appointmentId   String   @map("appointment_id")
+  razorpayOrderId String   @unique @map("razorpay_order_id")
+  amount          Int      @map("amount_paise")
+  currency        String   @default("INR")
+  status          String   @default("created")
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  appointment Appointment @relation(fields: [appointmentId], references: [id])
+
+  @@index([appointmentId])
+  @@map("payment_orders")
+}
+
+model Payment {
+  id                String        @id @default(cuid())
+  clinicId          String        @map("clinic_id")
+  appointmentId     String?       @map("appointment_id")
+  patientId         String        @map("patient_id")
+  amount            Int           @map("amount_paise")
+  platformFeePaise  Int           @default(0) @map("platform_fee_paise")
+  method            PaymentMethod
+  status            PaymentStatus @default(captured)
+  refundStatus      RefundStatus  @default(none) @map("refund_status")
+  refundedAmount    Int           @default(0) @map("refunded_amount_paise")
+  razorpayOrderId   String?       @map("razorpay_order_id")
+  razorpayPaymentId String?       @unique @map("razorpay_payment_id")
+  gatewayRef        String?       @map("gateway_ref")
+  receiptNo         String?       @unique @map("receipt_no")
+  receiptFileId     String?       @map("receipt_file_id")
+  createdAt         DateTime      @default(now()) @map("created_at")
+
+  clinic      Clinic       @relation(fields: [clinicId], references: [id])
+  appointment Appointment? @relation(fields: [appointmentId], references: [id])
+  patient     Patient      @relation(fields: [patientId], references: [id])
+  refunds     Refund[]
+
+  @@index([clinicId, createdAt])
+  @@index([appointmentId])
+  @@map("payments")
+}
+
+model Refund {
+  id               String           @id @default(cuid())
+  paymentId        String           @map("payment_id")
+  razorpayRefundId String?          @unique @map("razorpay_refund_id")
+  amount           Int              @map("amount_paise")
+  reason           String?
+  status           RefundItemStatus @default(processed)
+  idempotencyKey   String?          @unique @map("idempotency_key")
+  createdAt        DateTime         @default(now()) @map("created_at")
+
+  payment Payment @relation(fields: [paymentId], references: [id])
+
+  @@index([paymentId])
+  @@map("refunds")
+}
+
+model Subscription {
+  id                     String             @id @default(cuid())
+  clinicId               String             @map("clinic_id")
+  plan                   PlanTier
+  razorpaySubscriptionId String?            @unique @map("razorpay_subscription_id")
+  status                 SubscriptionStatus @default(trialing)
+  currentPeriodStart     DateTime?          @map("current_period_start")
+  currentPeriodEnd       DateTime?          @map("current_period_end")
+  haltedAt               DateTime?          @map("halted_at")
+  createdAt              DateTime           @default(now()) @map("created_at")
+  updatedAt              DateTime           @updatedAt @map("updated_at")
+
+  clinic   Clinic    @relation(fields: [clinicId], references: [id])
+  invoices Invoice[]
+
+  @@index([clinicId])
+  @@map("subscriptions")
+}
+
+model Invoice {
+  id                String   @id @default(cuid())
+  clinicId          String   @map("clinic_id")
+  subscriptionId    String?  @map("subscription_id")
+  razorpayInvoiceId String?  @unique @map("razorpay_invoice_id")
+  amount            Int      @map("amount_paise")
+  status            String
+  issuedAt          DateTime @default(now()) @map("issued_at")
+
+  clinic       Clinic        @relation(fields: [clinicId], references: [id])
+  subscription Subscription? @relation(fields: [subscriptionId], references: [id])
+
+  @@index([clinicId])
+  @@map("invoices")
+}
+
+model WebhookEvent {
+  id          String   @id @default(cuid())
+  provider    String // razorpay | livekit | whatsapp
+  eventId     String   @map("event_id")
+  eventType   String   @map("event_type")
+  payload     Json
+  processedAt DateTime @default(now()) @map("processed_at")
+
+  @@unique([provider, eventId])
+  @@map("webhook_events")
+}
+
+// ============================================================================
+// Video Consultations
+// ============================================================================
+
+model VideoSession {
+  id              String          @id @default(cuid())
+  appointmentId   String          @unique @map("appointment_id")
+  roomName        String          @unique @map("room_name")
+  doctorJoinedAt  DateTime?       @map("doctor_joined_at")
+  patientJoinedAt DateTime?       @map("patient_joined_at")
+  admittedAt      DateTime?       @map("admitted_at")
+  startedAt       DateTime?       @map("started_at")
+  endedAt         DateTime?       @map("ended_at")
+  endReason       VideoEndReason? @map("end_reason")
+  quality         Json?
+  createdAt       DateTime        @default(now()) @map("created_at")
+
+  appointment Appointment @relation(fields: [appointmentId], references: [id])
+
+  @@map("video_sessions")
+}
+
+// ============================================================================
+// Notifications, Compliance & Audit
+// ============================================================================
+
+model Notification {
+  id            String              @id @default(cuid())
+  clinicId      String?             @map("clinic_id")
+  patientId     String?             @map("patient_id")
+  appointmentId String?             @map("appointment_id")
+  channel       NotificationChannel
+  recipient     String
+  template      String
+  text          String
+  otp           String?
+  status        NotificationStatus  @default(queued)
+  providerMsgId String?             @map("provider_msg_id")
+  scheduledAt   DateTime?           @map("scheduled_at")
+  sentAt        DateTime?           @map("sent_at")
+  createdAt     DateTime            @default(now()) @map("created_at")
+
+  clinic      Clinic?      @relation(fields: [clinicId], references: [id])
+  patient     Patient?     @relation(fields: [patientId], references: [id])
+  appointment Appointment? @relation(fields: [appointmentId], references: [id])
+
+  @@index([clinicId, createdAt])
+  @@index([recipient])
+  @@map("notifications")
+}
+
+model Consent {
+  id        String      @id @default(cuid())
+  patientId String      @map("patient_id")
+  type      ConsentType
+  version   String      @default("1.0")
+  ip        String?
+  givenAt   DateTime    @default(now()) @map("given_at")
+
+  patient Patient @relation(fields: [patientId], references: [id])
+
+  @@index([patientId, type])
+  @@map("consents")
+}
+
+model DataRequest {
+  id          String            @id @default(cuid())
+  clinicId    String            @map("clinic_id")
+  patientId   String            @map("patient_id")
+  type        DataRequestType
+  status      DataRequestStatus @default(pending)
+  reference   String            @unique
+  exportUrl   String?           @map("export_url")
+  dueAt       DateTime          @map("due_at")
+  completedAt DateTime?         @map("completed_at")
+  createdAt   DateTime          @default(now()) @map("created_at")
+
+  clinic  Clinic  @relation(fields: [clinicId], references: [id])
+  patient Patient @relation(fields: [patientId], references: [id])
+
+  @@index([clinicId, status])
+  @@map("data_requests")
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  clinicId  String?  @map("clinic_id")
+  userId    String?  @map("user_id")
+  actorRole String?  @map("actor_role")
+  action    String // view | create | update | export | login | logout | refund
+  entity    String // patient | visit | prescription | attachment | file | payment | auth
+  entityId  String?  @map("entity_id")
+  patientId String?  @map("patient_id")
+  ip        String?
+  requestId String?  @map("request_id")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  clinic Clinic? @relation(fields: [clinicId], references: [id])
+  user   User?   @relation(fields: [userId], references: [id])
+
+  @@index([clinicId, patientId, createdAt])
+  @@index([userId, createdAt])
+  @@map("audit_logs")
+}

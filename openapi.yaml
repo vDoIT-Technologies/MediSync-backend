@@ -1,0 +1,6161 @@
+openapi: 3.0.3
+info:
+  title: MediSync API
+  version: 0.1.0
+  description: 'Derived from the MediSync frontend mock API (December 2026). Contract for the backend. Money in paise; timestamps
+    UTC; dates and HH:mm in clinic time (Asia/Kolkata). Errors: {code, message, requestId, fields?}. x-in-frontend-mock: Yes
+    = the frontend calls it today; Changed = mock simulates it with a different body; New = needed for production.'
+servers:
+- url: /api
+tags:
+- name: AI
+- name: Admin
+- name: Appointments
+- name: Auth
+- name: Billing
+- name: Booking
+- name: Clinics
+- name: Dev tools
+- name: Files
+- name: Infra
+- name: Notifications
+- name: Patients
+- name: Payments
+- name: Portal
+- name: Prescriptions
+- name: Records
+- name: Reports
+- name: Scheduling
+- name: Video
+- name: Visits
+paths:
+  /health:
+    get:
+      operationId: get_health
+      summary: Liveness for Uptime Kuma and Docker
+      description: Liveness for Uptime Kuma and Docker. /ready also checks Postgres, Redis and S3.
+      tags:
+      - Infra
+      x-phase: 0. Setup
+      x-backend-task: BE-005
+      x-frontend-task: —
+      x-in-frontend-mock: New
+      x-permission: —
+      security: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                  version:
+                    type: string
+  /auth/signup:
+    post:
+      operationId: post_auth_signup
+      summary: Creates Clinic (slug from name, made unique), admin User, 14-day trial (plan trial, doctorLimit 2) and default
+        settings
+      description: 'Creates Clinic (slug from name, made unique), admin User, 14-day trial (plan trial, doctorLimit 2) and
+        default settings. Admin must set up 2FA before getting a session. Rate limit per IP.
+
+
+        Note: The sheet had POST /clinics; the frontend calls /auth/signup from the landing page.'
+      tags:
+      - Auth
+      x-phase: 1. Auth & Clinic Setup
+      x-backend-task: BE-011
+      x-frontend-task: FE-037, FE-006
+      x-in-frontend-mock: 'Yes'
+      x-permission: —
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                clinicName:
+                  type: string
+                name:
+                  type: string
+                email:
+                  type: string
+                password:
+                  type: string
+                phone:
+                  type: string
+                city:
+                  type: string
+              required:
+              - clinicName
+              - name
+              - email
+              - password
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResult'
+        '409':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '429':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /auth/login:
+    post:
+      operationId: post_auth_login
+      summary: argon2 verify
+      description: 'argon2 verify. Admin and doctor must have 2FA: if enabled → challenge (10 min); if not yet set up → setup
+        challenge. Lockout 5 failures / 15 min. Never reveal whether the email exists.'
+      tags:
+      - Auth
+      x-phase: 1. Auth & Clinic Setup
+      x-backend-task: BE-006
+      x-frontend-task: FE-004
+      x-in-frontend-mock: 'Yes'
+      x-permission: —
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                email:
+                  type: string
+                password:
+                  type: string
+              required:
+              - email
+              - password
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResult'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '403':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '429':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /auth/2fa/verify:
+    post:
+      operationId: post_auth_2fa_verify
+      summary: Accepts a TOTP code or one unused backup code (backup code is burned)
+      description: Accepts a TOTP code or one unused backup code (backup code is burned). Challenge is single-use.
+      tags:
+      - Auth
+      x-phase: 1. Auth & Clinic Setup
+      x-backend-task: BE-006
+      x-frontend-task: FE-004
+      x-in-frontend-mock: 'Yes'
+      x-permission: —
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                challengeId:
+                  type: string
+                code:
+                  type: string
+              required:
+              - challengeId
+              - code
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResult'
+        '400':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /auth/2fa/setup/start:
+    post:
+      operationId: post_auth_2fa_setup_start
+      summary: 'Generates TOTP secret (store encrypted: totp_secret_enc)'
+      description: 'Generates TOTP secret (store encrypted: totp_secret_enc). Frontend shows QR from otpauthUri.'
+      tags:
+      - Auth
+      x-phase: 1. Auth & Clinic Setup
+      x-backend-task: BE-006
+      x-frontend-task: FE-004
+      x-in-frontend-mock: 'Yes'
+      x-permission: —
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                challengeId:
+                  type: string
+              required:
+              - challengeId
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  otpauthUri:
+                    type: string
+                  secret:
+                    type: string
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /auth/2fa/setup/verify:
+    post:
+      operationId: post_auth_2fa_setup_verify
+      summary: Enables 2FA, creates 10 backup codes (store hashed, show once).
+      description: Enables 2FA, creates 10 backup codes (store hashed, show once).
+      tags:
+      - Auth
+      x-phase: 1. Auth & Clinic Setup
+      x-backend-task: BE-006
+      x-frontend-task: FE-004
+      x-in-frontend-mock: 'Yes'
+      x-permission: —
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                challengeId:
+                  type: string
+                code:
+                  type: string
+              required:
+              - challengeId
+              - code
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/LoginResult'
+                - type: object
+                  properties:
+                    backupCodes:
+                      type: array
+                      items:
+                        type: string
+        '400':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /auth/refresh:
+    post:
+      operationId: post_auth_refresh
+      summary: Rotates the refresh token (reuse of an old one revokes the family)
+      description: Rotates the refresh token (reuse of an old one revokes the family). Access token 15 min. Frontend calls
+        this once on any 401, then retries. Absolute session 12 h.
+      tags:
+      - Auth
+      x-phase: 1. Auth & Clinic Setup
+      x-backend-task: BE-006, BE-007
+      x-frontend-task: FE-003
+      x-in-frontend-mock: 'Yes'
+      x-permission: —
+      security:
+      - refreshCookie: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResult'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /auth/logout:
+    post:
+      operationId: post_auth_logout
+      summary: Revokes the refresh token and clears the cookie
+      description: Revokes the refresh token and clears the cookie. Emit session.logout to the user's other tabs.
+      tags:
+      - Auth
+      x-phase: 1. Auth & Clinic Setup
+      x-backend-task: BE-007
+      x-frontend-task: FE-004
+      x-in-frontend-mock: 'Yes'
+      x-permission: —
+      security:
+      - staffBearer: []
+      responses:
+        '204':
+          description: No content
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /auth/unlock:
+    post:
+      operationId: post_auth_unlock
+      summary: 'Idle lock screen (15 min idle, enforced in the browser): re-check the password without a new login'
+      description: 'Idle lock screen (15 min idle, enforced in the browser): re-check the password without a new login. Count
+        toward lockout.
+
+
+        Note: Not in the sheet: the frontend lock screen needs it.'
+      tags:
+      - Auth
+      x-phase: 1. Auth & Clinic Setup
+      x-backend-task: BE-007
+      x-frontend-task: FE-005
+      x-in-frontend-mock: 'Yes'
+      x-permission: any
+      security:
+      - staffBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                password:
+                  type: string
+              required:
+              - password
+      responses:
+        '204':
+          description: No content
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /auth/me:
+    get:
+      operationId: get_auth_me
+      summary: Frontend gates every screen on permissions[], not on role.
+      description: Frontend gates every screen on permissions[], not on role.
+      tags:
+      - Auth
+      x-phase: 1. Auth & Clinic Setup
+      x-backend-task: BE-008
+      x-frontend-task: FE-003
+      x-in-frontend-mock: 'Yes'
+      x-permission: any
+      security:
+      - staffBearer: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffUser'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /auth/forgot:
+    post:
+      operationId: post_auth_forgot
+      summary: If the account exists, email a reset link valid 30 min
+      description: If the account exists, email a reset link valid 30 min. Always 204 so the response never reveals whether
+        an email is registered.
+      tags:
+      - Auth
+      x-phase: 1. Auth & Clinic Setup
+      x-backend-task: BE-058
+      x-frontend-task: FE-004
+      x-in-frontend-mock: 'Yes'
+      x-permission: —
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                email:
+                  type: string
+              required:
+              - email
+      responses:
+        '204':
+          description: No content
+        '429':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /auth/reset:
+    post:
+      operationId: post_auth_reset
+      summary: Single-use token
+      description: Single-use token. Sets new argon2 hash; revokes all sessions of that user.
+      tags:
+      - Auth
+      x-phase: 1. Auth & Clinic Setup
+      x-backend-task: BE-058
+      x-frontend-task: FE-004
+      x-in-frontend-mock: 'Yes'
+      x-permission: —
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                token:
+                  type: string
+                password:
+                  type: string
+              required:
+              - token
+              - password
+      responses:
+        '204':
+          description: No content
+        '400':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /auth/invite/{token}:
+    get:
+      operationId: get_auth_invite_token
+      summary: Invite tokens expire after 48 h.
+      description: Invite tokens expire after 48 h.
+      tags:
+      - Auth
+      x-phase: 1. Auth & Clinic Setup
+      x-backend-task: BE-012
+      x-frontend-task: FE-007
+      x-in-frontend-mock: 'Yes'
+      x-permission: —
+      security: []
+      parameters:
+      - name: token
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  name:
+                    type: string
+                  email:
+                    type: string
+                  role:
+                    type: string
+                  clinicName:
+                    type: string
+        '404':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /auth/invite/{token}/accept:
+    post:
+      operationId: post_auth_invite_token_accept
+      summary: Sets password, user → active, token cleared
+      description: Sets password, user → active, token cleared. Admin/doctor go straight to 2FA setup.
+      tags:
+      - Auth
+      x-phase: 1. Auth & Clinic Setup
+      x-backend-task: BE-012
+      x-frontend-task: FE-007
+      x-in-frontend-mock: 'Yes'
+      x-permission: —
+      security: []
+      parameters:
+      - name: token
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                password:
+                  type: string
+              required:
+              - password
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResult'
+        '404':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /patient/auth/otp:
+    post:
+      operationId: post_patient_auth_otp
+      summary: Regex ^\+91[6-9]\d{9}$
+      description: Regex ^\+91[6-9]\d{9}$. 6-digit code, hashed in Redis, 5 min TTL, replaces any earlier code. Send limit
+        3 per 10 min per phone. Sent by WhatsApp (template login_otp), email fallback; in dev visible in the Message Inbox.
+      tags:
+      - Auth
+      x-phase: 1. Auth & Clinic Setup
+      x-backend-task: BE-010
+      x-frontend-task: FE-012, FE-027
+      x-in-frontend-mock: 'Yes'
+      x-permission: —
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                phone:
+                  type: string
+                clinicSlug:
+                  type: string
+              required:
+              - phone
+              - clinicSlug
+      responses:
+        '204':
+          description: No content
+        '400':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '429':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /patient/auth/verify:
+    post:
+      operationId: post_patient_auth_verify
+      summary: 'Session is scoped to phone + clinic, not to one patient: family members share a phone, so patients[] lists
+        every record '
+      description: 'Session is scoped to phone + clinic, not to one patient: family members share a phone, so patients[] lists
+        every record with that phone in this clinic.'
+      tags:
+      - Auth
+      x-phase: 1. Auth & Clinic Setup
+      x-backend-task: BE-010
+      x-frontend-task: FE-012, FE-027
+      x-in-frontend-mock: 'Yes'
+      x-permission: —
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                phone:
+                  type: string
+                clinicSlug:
+                  type: string
+                code:
+                  type: string
+              required:
+              - phone
+              - clinicSlug
+              - code
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PatientSession'
+        '400':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '429':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /patient/auth/refresh:
+    post:
+      operationId: post_patient_auth_refresh
+      summary: Rotating refresh, as for staff.
+      description: Rotating refresh, as for staff.
+      tags:
+      - Auth
+      x-phase: 1. Auth & Clinic Setup
+      x-backend-task: BE-010
+      x-frontend-task: FE-027
+      x-in-frontend-mock: 'Yes'
+      x-permission: —
+      security:
+      - refreshCookie: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PatientSession'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /patient/auth/logout:
+    post:
+      operationId: post_patient_auth_logout
+      summary: Revoke refresh token, clear cookie.
+      description: Revoke refresh token, clear cookie.
+      tags:
+      - Auth
+      x-phase: 1. Auth & Clinic Setup
+      x-backend-task: BE-010
+      x-frontend-task: FE-027
+      x-in-frontend-mock: 'Yes'
+      x-permission: —
+      security:
+      - patientBearer: []
+      responses:
+        '204':
+          description: No content
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /clinic:
+    get:
+      operationId: get_clinic
+      summary: The caller's own clinic (clinic_id from the token).
+      description: The caller's own clinic (clinic_id from the token).
+      tags:
+      - Clinics
+      x-phase: 1. Auth & Clinic Setup
+      x-backend-task: BE-011
+      x-frontend-task: FE-006, FE-028
+      x-in-frontend-mock: 'Yes'
+      x-permission: any
+      security:
+      - staffBearer: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Clinic'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+    patch:
+      operationId: patch_clinic
+      summary: id, slug and plan cannot be changed here
+      description: id, slug and plan cannot be changed here. settings is merged (partial update). Onboarding wizard saves
+        progress with onboardingStep 0-6; 6 + onboardingDone=true publishes the booking page.
+      tags:
+      - Clinics
+      x-phase: 1. Auth & Clinic Setup
+      x-backend-task: BE-011
+      x-frontend-task: FE-006, FE-028
+      x-in-frontend-mock: 'Yes'
+      x-permission: clinic.manage
+      security:
+      - staffBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                phone:
+                  type: string
+                email:
+                  type: string
+                address:
+                  type: string
+                city:
+                  type: string
+                about:
+                  type: string
+                logoFileId:
+                  type: string
+                  nullable: true
+                letterheadNote:
+                  type: string
+                onboardingStep:
+                  type: integer
+                  minimum: 0
+                  maximum: 6
+                onboardingDone:
+                  type: boolean
+                settings:
+                  $ref: '#/components/schemas/ClinicSettings'
+              description: 'Partial update: send only the fields to change.'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Clinic'
+        '400':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '403':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /doctors:
+    get:
+      operationId: get_doctors
+      summary: Clinic-scoped.
+      description: Clinic-scoped.
+      tags:
+      - Clinics
+      x-phase: 1. Auth & Clinic Setup
+      x-backend-task: BE-012
+      x-frontend-task: FE-007, FE-008, FE-009
+      x-in-frontend-mock: 'Yes'
+      x-permission: any
+      security:
+      - staffBearer: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Doctor'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+    post:
+      operationId: post_doctors
+      summary: Checks active doctors < plan.doctorLimit
+      description: Checks active doctors < plan.doctorLimit. Creates a default week (Mon-Sat 09-14 + 16-22 both; Sun 10-14
+        both + 17-21 video). isMe=true links the calling admin as this doctor and adds visit.write + prescription.write. email
+        → creates invited doctor user and sends staff_invite email (48 h link). Assigns a calendar colour.
+      tags:
+      - Clinics
+      x-phase: 1. Auth & Clinic Setup
+      x-backend-task: BE-012, BE-049
+      x-frontend-task: FE-006, FE-007
+      x-in-frontend-mock: 'Yes'
+      x-permission: staff.manage
+      security:
+      - staffBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+              - $ref: '#/components/schemas/Doctor'
+              - type: object
+                properties:
+                  email:
+                    type: string
+                  isMe:
+                    type: boolean
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Doctor'
+        '402':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '403':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '409':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /doctors/{id}:
+    patch:
+      operationId: patch_doctors_id
+      summary: id and clinicId are not editable
+      description: id and clinicId are not editable. Registration number required before first prescription.
+      tags:
+      - Clinics
+      x-phase: 1. Auth & Clinic Setup
+      x-backend-task: BE-012
+      x-frontend-task: FE-007
+      x-in-frontend-mock: 'Yes'
+      x-permission: staff.manage
+      security:
+      - staffBearer: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                userId:
+                  type: string
+                  nullable: true
+                name:
+                  type: string
+                specialty:
+                  type: string
+                qualification:
+                  type: string
+                registrationNo:
+                  type: string
+                feeClinic:
+                  type: integer
+                  description: Amount in paise (₹1 = 100)
+                feeVideo:
+                  type: integer
+                  description: Amount in paise (₹1 = 100)
+                slotMinutes:
+                  type: integer
+                bio:
+                  type: string
+                signatureFileId:
+                  type: string
+                  nullable: true
+                active:
+                  type: boolean
+                color:
+                  type: string
+                  example: '#0f766e'
+              description: 'Partial update: send only the fields to change.'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Doctor'
+        '404':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /staff:
+    get:
+      operationId: get_staff
+      summary: All users of the clinic, any status.
+      description: All users of the clinic, any status.
+      tags:
+      - Clinics
+      x-phase: 1. Auth & Clinic Setup
+      x-backend-task: BE-012
+      x-frontend-task: FE-007
+      x-in-frontend-mock: 'Yes'
+      x-permission: staff.manage
+      security:
+      - staffBearer: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/StaffUser'
+        '403':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /staff/invite:
+    post:
+      operationId: post_staff_invite
+      summary: Permissions come from the role template (see Roles & Permissions)
+      description: Permissions come from the role template (see Roles & Permissions). Sends staff_invite email.
+      tags:
+      - Clinics
+      x-phase: 1. Auth & Clinic Setup
+      x-backend-task: BE-012
+      x-frontend-task: FE-007
+      x-in-frontend-mock: 'Yes'
+      x-permission: staff.manage
+      security:
+      - staffBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                email:
+                  type: string
+                role:
+                  type: string
+                  enum:
+                  - receptionist
+                  - admin
+              required:
+              - name
+              - email
+              - role
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffUser'
+        '409':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /staff/{id}:
+    patch:
+      operationId: patch_staff_id
+      summary: Deactivating revokes all the user's sessions immediately (emit session.logout) and marks their doctor profile
+        inactive (
+      description: Deactivating revokes all the user's sessions immediately (emit session.logout) and marks their doctor profile
+        inactive (hidden from booking).
+      tags:
+      - Clinics
+      x-phase: 1. Auth & Clinic Setup
+      x-backend-task: BE-012
+      x-frontend-task: FE-007
+      x-in-frontend-mock: 'Yes'
+      x-permission: staff.manage
+      security:
+      - staffBearer: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status:
+                  type: string
+                  enum:
+                  - active
+                  - deactivated
+              required:
+              - status
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffUser'
+        '400':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /files/presign:
+    post:
+      operationId: post_files_presign
+      summary: 'Allowed: application/pdf, image/jpeg, image/png, image/heic, image/webp'
+      description: 'Allowed: application/pdf, image/jpeg, image/png, image/heic, image/webp. Max 20 MB. S3 key under clinic/{clinicId}/…;
+        presigned PUT 5 min with Content-Type and content-length-range enforced. File row status pending.
+
+
+        Note: Mock also allows SVG for seeded demo reports: do not allow SVG in the real API (script risk).'
+      tags:
+      - Files
+      x-phase: 1. Auth & Clinic Setup
+      x-backend-task: BE-057
+      x-frontend-task: FE-006, FE-020, FE-025, FE-027
+      x-in-frontend-mock: 'Yes'
+      x-permission: any
+      security:
+      - staffBearer: []
+      - patientBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                mime:
+                  type: string
+                size:
+                  type: integer
+              required:
+              - name
+              - mime
+              - size
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  fileId:
+                    type: string
+                  uploadUrl:
+                    type: string
+        '400':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /files/{fileId}/url:
+    get:
+      operationId: get_files_fileId_url
+      summary: Signed GET URL valid 5 minutes
+      description: Signed GET URL valid 5 minutes. Check the caller may see the attachment (same clinic; patient only own
+        family records). Audit as view.
+      tags:
+      - Files
+      x-phase: 1. Auth & Clinic Setup
+      x-backend-task: BE-057, BE-009
+      x-frontend-task: FE-016, FE-020, FE-027
+      x-in-frontend-mock: 'Yes'
+      x-permission: patient.read or owner
+      security:
+      - staffBearer: []
+      - patientBearer: []
+      parameters:
+      - name: fileId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  url:
+                    type: string
+                  expiresInSec:
+                    type: integer
+        '403':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /public/files/{fileId}:
+    get:
+      operationId: get_public_files_fileId
+      summary: Only clinic logos and doctor signatures are public (booking page and prescription)
+      description: Only clinic logos and doctor signatures are public (booking page and prescription). Every other file →
+        404.
+      tags:
+      - Files
+      x-phase: 1. Auth & Clinic Setup
+      x-backend-task: BE-057
+      x-frontend-task: FE-012, FE-019
+      x-in-frontend-mock: 'Yes'
+      x-permission: —
+      security: []
+      parameters:
+      - name: fileId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: File
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        '404':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /doctors/{id}/schedule:
+    get:
+      operationId: get_doctors_id_schedule
+      summary: leaves = upcoming plus the last 183 days, sorted by from (the Schedules page shows a leave calendar with history).
+      description: leaves = upcoming plus the last 183 days, sorted by from (the Schedules page shows a leave calendar with
+        history).
+      tags:
+      - Scheduling
+      x-phase: 2. Scheduling
+      x-backend-task: BE-013
+      x-frontend-task: FE-008, FE-009
+      x-in-frontend-mock: 'Yes'
+      x-permission: any
+      security:
+      - staffBearer: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  blocks:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ScheduleBlock'
+                  leaves:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Leave'
+        '404':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+    put:
+      operationId: put_doctors_id_schedule
+      summary: 'Validate per weekday: start < end, no overlap'
+      description: 'Validate per weekday: start < end, no overlap. Gaps between blocks are breaks. Each block has its own
+        slotMinutes and mode (clinic/video/both). Doctor may edit only own schedule; admin any. Existing bookings are not
+        moved; invalidate slot cache.'
+      tags:
+      - Scheduling
+      x-phase: 2. Scheduling
+      x-backend-task: BE-013
+      x-frontend-task: FE-008
+      x-in-frontend-mock: 'Yes'
+      x-permission: schedule.manage
+      security:
+      - staffBearer: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                blocks:
+                  type: array
+                  items:
+                    $ref: '#/components/schemas/ScheduleBlock'
+              required:
+              - blocks
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  blocks:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ScheduleBlock'
+        '400':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /doctors/{id}/leaves:
+    post:
+      operationId: post_doctors_id_leaves
+      summary: preview=true only returns booked/checked-in appointments in the range (nothing saved)
+      description: preview=true only returns booked/checked-in appointments in the range (nothing saved). Otherwise saves
+        the leave. Slots on leave days return empty. Affected appointments are listed for staff to reschedule (not auto-cancelled).
+      tags:
+      - Scheduling
+      x-phase: 2. Scheduling
+      x-backend-task: BE-013
+      x-frontend-task: FE-008
+      x-in-frontend-mock: 'Yes'
+      x-permission: schedule.manage
+      security:
+      - staffBearer: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                from:
+                  type: string
+                  format: date
+                to:
+                  type: string
+                  format: date
+                reason:
+                  type: string
+                preview:
+                  type: boolean
+              required:
+              - from
+              - to
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  leave:
+                    allOf:
+                    - $ref: '#/components/schemas/Leave'
+                    nullable: true
+                  affected:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AppointmentWithRefs'
+        '404':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /doctors/{id}/leaves/{leaveId}:
+    delete:
+      operationId: delete_doctors_id_leaves_leaveId
+      summary: Removes leave; slots reopen.
+      description: Removes leave; slots reopen.
+      tags:
+      - Scheduling
+      x-phase: 2. Scheduling
+      x-backend-task: BE-013
+      x-frontend-task: FE-008
+      x-in-frontend-mock: 'Yes'
+      x-permission: schedule.manage
+      security:
+      - staffBearer: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: leaveId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: No content
+        '404':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /slots:
+    get:
+      operationId: get_slots
+      summary: Slot engine (see Business Rules SLOT-*)
+      description: 'Slot engine (see Business Rules SLOT-*). Returns every future slot of the day, sorted, with available=false
+        when booked or held, so the UI can show booked times.
+
+
+        Note: Sheet had GET /doctors/{id}/slots?date&type. Frontend uses /slots?doctorId&day&type.'
+      tags:
+      - Scheduling
+      x-phase: 2. Scheduling
+      x-backend-task: BE-014
+      x-frontend-task: FE-009, FE-011, FE-013
+      x-in-frontend-mock: 'Yes'
+      x-permission: any
+      security:
+      - staffBearer: []
+      parameters:
+      - name: doctorId
+        in: query
+        required: true
+        schema:
+          type: string
+      - name: day
+        in: query
+        required: true
+        schema:
+          type: string
+          format: date
+      - name: type
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Slot'
+        '404':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /appointments:
+    get:
+      operationId: get_appointments
+      summary: Excludes online bookings still waiting for payment
+      description: Excludes online bookings still waiting for payment. Phone masked (+91 ••••• 1234) unless patient.phone.full.
+      tags:
+      - Appointments
+      x-phase: 2. Scheduling
+      x-backend-task: BE-016
+      x-frontend-task: FE-009, FE-010
+      x-in-frontend-mock: 'Yes'
+      x-permission: any
+      security:
+      - staffBearer: []
+      parameters:
+      - name: from
+        in: query
+        required: false
+        schema:
+          type: string
+          format: date
+      - name: to
+        in: query
+        required: false
+        schema:
+          type: string
+          format: date
+      - name: doctorId
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AppointmentWithRefs'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+    post:
+      operationId: post_appointments
+      summary: Reception books for a phone caller
+      description: Reception books for a phone caller. start must be an available slot of a matching mode. Fee = doctor feeClinic/feeVideo.
+        Sends appointment_confirmed (WhatsApp). Emits appointments.changed. Schedules reminders.
+      tags:
+      - Appointments
+      x-phase: 2. Scheduling
+      x-backend-task: BE-015
+      x-frontend-task: FE-009, FE-010
+      x-in-frontend-mock: 'Yes'
+      x-permission: appointment.manage
+      security:
+      - staffBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                doctorId:
+                  type: string
+                patientId:
+                  type: string
+                start:
+                  type: string
+                  format: date-time
+                type:
+                  type: string
+                  enum:
+                  - clinic
+                  - video
+              required:
+              - doctorId
+              - patientId
+              - start
+              - type
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AppointmentWithRefs'
+        '403':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '409':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /appointments/{id}:
+    get:
+      operationId: get_appointments_id
+      summary: Masking as above.
+      description: Masking as above.
+      tags:
+      - Appointments
+      x-phase: 2. Scheduling
+      x-backend-task: BE-016
+      x-frontend-task: FE-009
+      x-in-frontend-mock: 'Yes'
+      x-permission: any
+      security:
+      - staffBearer: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AppointmentWithRefs'
+        '404':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+    patch:
+      operationId: patch_appointments_id
+      summary: 'check_in: booked → checked_in, token assigned if none'
+      description: 'check_in: booked → checked_in, token assigned if none. undo_check_in → booked. no_show. cancel: by clinic
+        → full refund if paid + appointment_cancelled message. reschedule: same conflict checks, keeps payment, appointment_rescheduled
+        message, re-plans reminders. Each change emits appointments.changed and queue.changed.
+
+
+        Note: Mock does not refund on clinic cancel; the real API must (sheet BE-018).'
+      tags:
+      - Appointments
+      x-phase: 2. Scheduling
+      x-backend-task: BE-016, BE-017, BE-018
+      x-frontend-task: FE-009, FE-010
+      x-in-frontend-mock: 'Yes'
+      x-permission: queue.manage
+      security:
+      - staffBearer: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                action:
+                  type: string
+                  enum:
+                  - check_in
+                  - undo_check_in
+                  - no_show
+                  - cancel
+                  - reschedule
+                start:
+                  type: string
+                  format: date-time
+              required:
+              - action
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AppointmentWithRefs'
+        '400':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '409':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /walk-in:
+    post:
+      operationId: post_walk_in
+      summary: Find or create patient, appointment now → now + slotMinutes, type clinic, token = next per doctor per clinic
+        day
+      description: 'Find or create patient, appointment now → now + slotMinutes, type clinic, token = next per doctor per
+        clinic day. Sends walk_in_token message with fee. Emits queue.changed.
+
+
+        Note: Sheet named it /walk-ins.'
+      tags:
+      - Appointments
+      x-phase: 2. Scheduling
+      x-backend-task: BE-017, BE-025
+      x-frontend-task: FE-011
+      x-in-frontend-mock: 'Yes'
+      x-permission: queue.manage
+      security:
+      - staffBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                doctorId:
+                  type: string
+                patientId:
+                  type: string
+                newPatient:
+                  $ref: '#/components/schemas/NewPatient'
+              required:
+              - doctorId
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AppointmentWithRefs'
+        '400':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '403':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /patients/search:
+    post:
+      operationId: post_patients_search
+      summary: Search text in the body, never in the URL (privacy)
+      description: 'Search text in the body, never in the URL (privacy). Match name (pg_trgm) or phone digits. Sorted by last
+        visit. Limited roles get masked phone and empty allergies/conditions.
+
+
+        Note: Needed in phase 2 for walk-ins and reception booking.'
+      tags:
+      - Patients
+      x-phase: 2. Scheduling
+      x-backend-task: BE-025
+      x-frontend-task: FE-011, FE-015
+      x-in-frontend-mock: 'Yes'
+      x-permission: patient.read or patient.read.limited
+      security:
+      - staffBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                q:
+                  type: string
+                page:
+                  type: integer
+                pageSize:
+                  type: integer
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Patient'
+                  total:
+                    type: integer
+                  page:
+                    type: integer
+                  pageSize:
+                    type: integer
+        '403':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /patients/match:
+    post:
+      operationId: post_patients_match
+      summary: 'Duplicate check while typing a new patient: family members often share a phone.'
+      description: 'Duplicate check while typing a new patient: family members often share a phone.'
+      tags:
+      - Patients
+      x-phase: 2. Scheduling
+      x-backend-task: BE-025
+      x-frontend-task: FE-011
+      x-in-frontend-mock: 'Yes'
+      x-permission: any
+      security:
+      - staffBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                phone:
+                  type: string
+              required:
+              - phone
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Patient'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /patients:
+    post:
+      operationId: post_patients
+      summary: dob or ageYears
+      description: dob or ageYears. Phone stored E.164. Audit create.
+      tags:
+      - Patients
+      x-phase: 2. Scheduling
+      x-backend-task: BE-025
+      x-frontend-task: FE-011, FE-015
+      x-in-frontend-mock: 'Yes'
+      x-permission: patient.write
+      security:
+      - staffBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+              - $ref: '#/components/schemas/NewPatient'
+              - type: object
+                properties:
+                  force:
+                    type: boolean
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Patient'
+        '409':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /public/clinics/{slug}:
+    get:
+      operationId: get_public_clinics_slug
+      summary: No staff, patient or internal fields
+      description: No staff, patient or internal fields. Cache 60 s.
+      tags:
+      - Booking
+      x-phase: 3. Booking & Payments
+      x-backend-task: BE-020
+      x-frontend-task: FE-012
+      x-in-frontend-mock: 'Yes'
+      x-permission: —
+      security: []
+      parameters:
+      - name: slug
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublicClinic'
+        '404':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /public/clinics/{slug}/slots:
+    get:
+      operationId: get_public_clinics_slug_slots
+      summary: Same engine
+      description: Same engine. holdId = the visitor's own hold, shown as available to them. Rate limit per IP.
+      tags:
+      - Booking
+      x-phase: 3. Booking & Payments
+      x-backend-task: BE-014, BE-020
+      x-frontend-task: FE-012
+      x-in-frontend-mock: 'Yes'
+      x-permission: —
+      security: []
+      parameters:
+      - name: slug
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: doctorId
+        in: query
+        required: true
+        schema:
+          type: string
+      - name: day
+        in: query
+        required: true
+        schema:
+          type: string
+          format: date
+      - name: type
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: holdId
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Slot'
+        '404':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /public/clinics/{slug}/holds:
+    post:
+      operationId: post_public_clinics_slug_holds
+      summary: 10-minute hold before OTP and payment
+      description: '10-minute hold before OTP and payment. previousHoldId is released (visitor changed their pick). Implement
+        as appointment row status held + hold_expires_at under the partial unique index, or a Redis lock plus DB check.
+
+
+        Note: Sheet created the hold at booking; the frontend holds the slot as soon as the patient picks it.'
+      tags:
+      - Booking
+      x-phase: 3. Booking & Payments
+      x-backend-task: BE-015
+      x-frontend-task: FE-012
+      x-in-frontend-mock: 'Yes'
+      x-permission: —
+      security: []
+      parameters:
+      - name: slug
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                doctorId:
+                  type: string
+                start:
+                  type: string
+                  format: date-time
+                type:
+                  type: string
+                  enum:
+                  - clinic
+                  - video
+                previousHoldId:
+                  type: string
+              required:
+              - doctorId
+              - start
+              - type
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  holdId:
+                    type: string
+                  expiresAt:
+                    type: string
+                    format: date-time
+        '409':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /patient/bookings:
+    post:
+      operationId: post_patient_bookings
+      summary: Turns the hold into a pending appointment (hidden from clinic lists until paid), creates a Razorpay order (receipt
+        = app
+      description: 'Turns the hold into a pending appointment (hidden from clinic lists until paid), creates a Razorpay order
+        (receipt = appointmentId) and extends the hold 10 min for payment. newPatient gets the session phone. Stores consent
+        (type teleconsult, version, IP).
+
+
+        Note: Sheet path was POST /public/bookings.'
+      tags:
+      - Booking
+      x-phase: 3. Booking & Payments
+      x-backend-task: BE-020, BE-021, BE-029
+      x-frontend-task: FE-012
+      x-in-frontend-mock: 'Yes'
+      x-permission: —
+      security:
+      - patientBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                holdId:
+                  type: string
+                patientId:
+                  type: string
+                newPatient:
+                  type: object
+                  properties:
+                    name:
+                      type: string
+                    dob:
+                      type: string
+                      format: date
+                    gender:
+                      type: string
+                      enum:
+                      - male
+                      - female
+                      - other
+                    email:
+                      type: string
+                consent:
+                  type: boolean
+                reason:
+                  type: string
+              required:
+              - holdId
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  appointment:
+                    $ref: '#/components/schemas/AppointmentWithRefs'
+                  order:
+                    type: object
+                    properties:
+                      orderId:
+                        type: string
+                      amount:
+                        type: integer
+                        description: Amount in paise (₹1 = 100)
+                      currency:
+                        type: string
+        '400':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '410':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /patient/bookings/{appointmentId}/verify:
+    post:
+      operationId: post_patient_bookings_appointmentId_verify
+      summary: Verify HMAC_SHA256(order_id|payment_id, key_secret)
+      description: 'Verify HMAC_SHA256(order_id|payment_id, key_secret). In one transaction: Payment captured, appointment
+        booked+paid, hold released. Send booking_confirmed (manage link; video: join link). Webhook is still the source of
+        truth (idempotent).
+
+
+        Note: Mock route is POST /patient/bookings/{id}/pay with {orderId, outcome, method} to simulate Razorpay test mode.
+        Frontend switches to Razorpay Checkout + this verify call.'
+      tags:
+      - Payments
+      x-phase: 3. Booking & Payments
+      x-backend-task: BE-021
+      x-frontend-task: FE-012
+      x-in-frontend-mock: Changed
+      x-permission: —
+      security:
+      - patientBearer: []
+      parameters:
+      - name: appointmentId
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                razorpay_order_id:
+                  type: string
+                razorpay_payment_id:
+                  type: string
+                razorpay_signature:
+                  type: string
+              required:
+              - razorpay_order_id
+              - razorpay_payment_id
+              - razorpay_signature
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AppointmentWithRefs'
+        '400':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '402':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '409':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /patient/appointments/{id}:
+    get:
+      operationId: get_patient_appointments_id
+      summary: Manage-booking page
+      description: Manage-booking page. refund preview from clinic policy (see REF-*).
+      tags:
+      - Booking
+      x-phase: 3. Booking & Payments
+      x-backend-task: BE-018, BE-046
+      x-frontend-task: FE-013
+      x-in-frontend-mock: 'Yes'
+      x-permission: —
+      security:
+      - patientBearer: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/AppointmentWithRefs'
+                - type: object
+                  properties:
+                    refund:
+                      $ref: '#/components/schemas/RefundPreview'
+                    slug:
+                      type: string
+        '404':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /patient/appointments/{id}/cancel:
+    post:
+      operationId: post_patient_appointments_id_cancel
+      summary: Only status booked
+      description: Only status booked. Refund % by policy window; call Razorpay refund (idempotent key). Send booking_cancelled
+        with refund amount. Remove reminder jobs. Emit appointments.changed.
+      tags:
+      - Booking
+      x-phase: 3. Booking & Payments
+      x-backend-task: BE-018, BE-022
+      x-frontend-task: FE-013, FE-027
+      x-in-frontend-mock: 'Yes'
+      x-permission: —
+      security:
+      - patientBearer: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  appointment:
+                    $ref: '#/components/schemas/AppointmentWithRefs'
+                  refund:
+                    $ref: '#/components/schemas/RefundPreview'
+        '400':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /patient/appointments/{id}/reschedule:
+    post:
+      operationId: post_patient_appointments_id_reschedule
+      summary: Only status booked; same doctor and type; payment kept
+      description: Only status booked; same doctor and type; payment kept. booking_rescheduled message; reminders re-planned.
+      tags:
+      - Booking
+      x-phase: 3. Booking & Payments
+      x-backend-task: BE-018
+      x-frontend-task: FE-013, FE-027
+      x-in-frontend-mock: 'Yes'
+      x-permission: —
+      security:
+      - patientBearer: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                start:
+                  type: string
+                  format: date-time
+              required:
+              - start
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AppointmentWithRefs'
+        '400':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '409':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /patient/slots:
+    get:
+      operationId: get_patient_slots
+      summary: Slot engine for patient reschedule.
+      description: Slot engine for patient reschedule.
+      tags:
+      - Booking
+      x-phase: 3. Booking & Payments
+      x-backend-task: BE-014
+      x-frontend-task: FE-013
+      x-in-frontend-mock: 'Yes'
+      x-permission: —
+      security:
+      - patientBearer: []
+      parameters:
+      - name: doctorId
+        in: query
+        required: true
+        schema:
+          type: string
+      - name: day
+        in: query
+        required: true
+        schema:
+          type: string
+          format: date
+      - name: type
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Slot'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /appointments/{id}/payment:
+    post:
+      operationId: post_appointments_id_payment
+      summary: Desk collection at the counter
+      description: 'Desk collection at the counter. Creates Payment captured (no gateway). Receipt number from the clinic
+        series.
+
+
+        Note: Not in the sheet.'
+      tags:
+      - Payments
+      x-phase: 3. Booking & Payments
+      x-backend-task: BE-060
+      x-frontend-task: FE-010
+      x-in-frontend-mock: 'Yes'
+      x-permission: queue.manage
+      security:
+      - staffBearer: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                method:
+                  type: string
+                  enum:
+                  - cash
+                  - upi
+                  - card
+              required:
+              - method
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AppointmentWithRefs'
+        '400':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /payments:
+    get:
+      operationId: get_payments
+      summary: Includes refund state
+      description: Includes refund state. Frontend makes CSV and printable receipts from this.
+      tags:
+      - Payments
+      x-phase: 3. Booking & Payments
+      x-backend-task: BE-061
+      x-frontend-task: FE-014
+      x-in-frontend-mock: 'Yes'
+      x-permission: payment.read
+      security:
+      - staffBearer: []
+      parameters:
+      - name: from
+        in: query
+        required: false
+        schema:
+          type: string
+          format: date
+      - name: to
+        in: query
+        required: false
+        schema:
+          type: string
+          format: date
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Payment'
+        '403':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /payments/{id}/refund:
+    post:
+      operationId: post_payments_id_refund
+      summary: Partial or full
+      description: Partial or full. Razorpay refund for gateway payments (idempotency key); cash refunds recorded only. Updates
+        appointment paymentStatus. Sends refund_issued. Audit.
+      tags:
+      - Payments
+      x-phase: 3. Booking & Payments
+      x-backend-task: BE-061, BE-022
+      x-frontend-task: FE-014
+      x-in-frontend-mock: 'Yes'
+      x-permission: payment.refund
+      security:
+      - staffBearer: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                amount:
+                  type: integer
+                  description: Amount in paise (₹1 = 100)
+                reason:
+                  type: string
+              required:
+              - amount
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Payment'
+        '400':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /webhooks/razorpay:
+    post:
+      operationId: post_webhooks_razorpay
+      summary: Verify signature; store event id (unique) for idempotency; handle payment.captured, payment.failed, refund.processed,
+        re
+      description: Verify signature; store event id (unique) for idempotency; handle payment.captured, payment.failed, refund.processed,
+        refund.failed, subscription.* (billing). Captured after hold expired → refund or rebook if free.
+      tags:
+      - Payments
+      x-phase: 3. Booking & Payments
+      x-backend-task: BE-022, BE-048
+      x-frontend-task: —
+      x-in-frontend-mock: New
+      x-permission: X-Razorpay-Signature
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: {}
+        '400':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /payments/{id}/receipt:
+    get:
+      operationId: get_payments_id_receipt
+      summary: GST receipt PDF with clinic receipt number series per financial year.
+      description: 'GST receipt PDF with clinic receipt number series per financial year.
+
+
+        Note: Frontend prints a receipt in the browser today, using the payment id as the number. Needs a receiptNo field
+        on Payment.'
+      tags:
+      - Payments
+      x-phase: 3. Booking & Payments
+      x-backend-task: BE-023
+      x-frontend-task: FE-014
+      x-in-frontend-mock: New
+      x-permission: payment.read or owner
+      security:
+      - staffBearer: []
+      - patientBearer: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: File
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        '404':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /patients/{id}:
+    get:
+      operationId: get_patients_id
+      summary: 'Without patient.read: masked phone, no allergies/conditions'
+      description: 'Without patient.read: masked phone, no allergies/conditions. Audit view.'
+      tags:
+      - Patients
+      x-phase: 4. Patient Records
+      x-backend-task: BE-025, BE-009
+      x-frontend-task: FE-016
+      x-in-frontend-mock: 'Yes'
+      x-permission: patient.read (limited view otherwise)
+      security:
+      - staffBearer: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Patient'
+        '404':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+    patch:
+      operationId: patch_patients_id
+      summary: Allergies and conditions stored encrypted
+      description: Allergies and conditions stored encrypted. Audit update.
+      tags:
+      - Patients
+      x-phase: 4. Patient Records
+      x-backend-task: BE-025
+      x-frontend-task: FE-016
+      x-in-frontend-mock: 'Yes'
+      x-permission: patient.write
+      security:
+      - staffBearer: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                phone:
+                  type: string
+                  description: E.164, e.g. +919876543210. Masked for roles without patient.phone.full
+                dob:
+                  type: string
+                  format: date
+                  nullable: true
+                ageYears:
+                  type: integer
+                  nullable: true
+                gender:
+                  type: string
+                  enum:
+                  - male
+                  - female
+                  - other
+                bloodGroup:
+                  type: string
+                  nullable: true
+                allergies:
+                  type: array
+                  items:
+                    type: string
+                conditions:
+                  type: array
+                  items:
+                    type: string
+                email:
+                  type: string
+                  nullable: true
+                lastVisitAt:
+                  type: string
+                  format: date-time
+                  nullable: true
+              description: 'Partial update: send only the fields to change.'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Patient'
+        '404':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /patients/{id}/timeline:
+    get:
+      operationId: get_patients_id_timeline
+      summary: Finalised visits, final/superseded prescriptions, reports, and open/no-show/cancelled appointments merged
+      description: Finalised visits, final/superseded prescriptions, reports, and open/no-show/cancelled appointments merged.
+        Audit view.
+      tags:
+      - Records
+      x-phase: 4. Patient Records
+      x-backend-task: BE-027
+      x-frontend-task: FE-016
+      x-in-frontend-mock: 'Yes'
+      x-permission: patient.read
+      security:
+      - staffBearer: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/TimelineItem'
+        '403':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /patients/{id}/visits:
+    get:
+      operationId: get_patients_id_visits
+      summary: /patients/{id}/visits
+      description: ''
+      tags:
+      - Records
+      x-phase: 4. Patient Records
+      x-backend-task: BE-026, BE-027
+      x-frontend-task: FE-016
+      x-in-frontend-mock: 'Yes'
+      x-permission: patient.read
+      security:
+      - staffBearer: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Visit'
+        '403':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /patients/{id}/prescriptions:
+    get:
+      operationId: get_patients_id_prescriptions
+      summary: /patients/{id}/prescriptions
+      description: ''
+      tags:
+      - Records
+      x-phase: 4. Patient Records
+      x-backend-task: BE-027, BE-032
+      x-frontend-task: FE-016
+      x-in-frontend-mock: 'Yes'
+      x-permission: patient.read
+      security:
+      - staffBearer: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Prescription'
+        '403':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /patients/{id}/vitals:
+    get:
+      operationId: get_patients_id_vitals
+      summary: Vitals trend chart.
+      description: Vitals trend chart.
+      tags:
+      - Records
+      x-phase: 4. Patient Records
+      x-backend-task: BE-027
+      x-frontend-task: FE-016
+      x-in-frontend-mock: 'Yes'
+      x-permission: patient.read
+      security:
+      - staffBearer: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  allOf:
+                  - $ref: '#/components/schemas/Vitals'
+                  - type: object
+                    properties:
+                      date:
+                        type: string
+                        format: date-time
+        '403':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /patients/{id}/attachments:
+    get:
+      operationId: get_patients_id_attachments
+      summary: /patients/{id}/attachments
+      description: ''
+      tags:
+      - Records
+      x-phase: 4. Patient Records
+      x-backend-task: BE-028
+      x-frontend-task: FE-016, FE-020
+      x-in-frontend-mock: 'Yes'
+      x-permission: patient.read
+      security:
+      - staffBearer: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Attachment'
+        '403':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+    post:
+      operationId: post_patients_id_attachments
+      summary: 'Acts as "confirm upload": HeadObject the S3 key, check size and type match the presign, then link to patient
+        (and visit)'
+      description: 'Acts as "confirm upload": HeadObject the S3 key, check size and type match the presign, then link to patient
+        (and visit). Optional ClamAV scan.'
+      tags:
+      - Records
+      x-phase: 4. Patient Records
+      x-backend-task: BE-028
+      x-frontend-task: FE-020, FE-025
+      x-in-frontend-mock: 'Yes'
+      x-permission: patient.write
+      security:
+      - staffBearer: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewAttachment'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Attachment'
+        '400':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '403':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /appointments/{id}/consultation:
+    post:
+      operationId: post_appointments_id_consultation
+      summary: 'Idempotent start: creates the visit (complaints prefilled from booking reason) and a draft prescription v1
+        if none; appo'
+      description: 'Idempotent start: creates the visit (complaints prefilled from booking reason) and a draft prescription
+        v1 if none; appointment → in_consultation. Emits queue.changed.'
+      tags:
+      - Visits
+      x-phase: 4. Patient Records
+      x-backend-task: BE-026
+      x-frontend-task: FE-017, FE-023
+      x-in-frontend-mock: 'Yes'
+      x-permission: visit.write
+      security:
+      - staffBearer: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Consultation'
+        '403':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+    get:
+      operationId: get_appointments_id_consultation
+      summary: /appointments/{id}/consultation
+      description: ''
+      tags:
+      - Visits
+      x-phase: 4. Patient Records
+      x-backend-task: BE-026
+      x-frontend-task: FE-017
+      x-in-frontend-mock: 'Yes'
+      x-permission: visit.write
+      security:
+      - staffBearer: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Consultation'
+        '404':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /visits/{id}:
+    patch:
+      operationId: patch_visits_id
+      summary: Autosave (frontend debounces)
+      description: Autosave (frontend debounces). Range checks on vitals (see VIS-*). complaints, examination, diagnosis,
+        notes encrypted.
+      tags:
+      - Visits
+      x-phase: 4. Patient Records
+      x-backend-task: BE-026
+      x-frontend-task: FE-017
+      x-in-frontend-mock: 'Yes'
+      x-permission: visit.write
+      security:
+      - staffBearer: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                appointmentId:
+                  type: string
+                  nullable: true
+                patientId:
+                  type: string
+                doctorId:
+                  type: string
+                date:
+                  type: string
+                  format: date-time
+                vitals:
+                  $ref: '#/components/schemas/Vitals'
+                complaints:
+                  type: string
+                examination:
+                  type: string
+                diagnosis:
+                  type: array
+                  items:
+                    type: string
+                notes:
+                  type: string
+                followUpDate:
+                  type: string
+                  format: date
+                  nullable: true
+              description: 'Partial update: send only the fields to change.'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Visit'
+        '400':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /visits/{id}/finish:
+    post:
+      operationId: post_visits_id_finish
+      summary: 'One transaction: validate draft Rx items; older final versions → superseded; Rx → final; visit → finalised;
+        appointment '
+      description: 'One transaction: validate draft Rx items; older final versions → superseded; Rx → final; visit → finalised;
+        appointment → completed; patient.lastVisitAt. Then queue PDF + send on chosen channels, follow_up_scheduled message,
+        follow-up reminder job.'
+      tags:
+      - Visits
+      x-phase: 4. Patient Records
+      x-backend-task: BE-026, BE-032, BE-034, BE-045
+      x-frontend-task: FE-017, FE-019
+      x-in-frontend-mock: 'Yes'
+      x-permission: visit.write
+      security:
+      - staffBearer: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                followUpDate:
+                  type: string
+                  format: date
+                  nullable: true
+                send:
+                  type: array
+                  items:
+                    type: string
+                    enum:
+                    - whatsapp
+                    - email
+              required:
+              - send
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  visit:
+                    $ref: '#/components/schemas/Visit'
+                  prescription:
+                    allOf:
+                    - $ref: '#/components/schemas/Prescription'
+                    nullable: true
+        '400':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /medicines:
+    get:
+      operationId: get_medicines
+      summary: pg_trgm, prefix-first ranking
+      description: pg_trgm, prefix-first ranking. favourite = doctor's favourite.
+      tags:
+      - Prescriptions
+      x-phase: 5. Prescriptions
+      x-backend-task: BE-031
+      x-frontend-task: FE-018
+      x-in-frontend-mock: 'Yes'
+      x-permission: prescription.write
+      security:
+      - staffBearer: []
+      parameters:
+      - name: q
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Medicine'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /rx-templates:
+    get:
+      operationId: get_rx_templates
+      summary: /rx-templates
+      description: ''
+      tags:
+      - Prescriptions
+      x-phase: 5. Prescriptions
+      x-backend-task: BE-032
+      x-frontend-task: FE-018
+      x-in-frontend-mock: 'Yes'
+      x-permission: prescription.write
+      security:
+      - staffBearer: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/RxTemplate'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+    post:
+      operationId: post_rx_templates
+      summary: Save current prescription as a template.
+      description: Save current prescription as a template.
+      tags:
+      - Prescriptions
+      x-phase: 5. Prescriptions
+      x-backend-task: BE-032
+      x-frontend-task: FE-018
+      x-in-frontend-mock: 'Yes'
+      x-permission: prescription.write
+      security:
+      - staffBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                items:
+                  type: array
+                  items:
+                    $ref: '#/components/schemas/RxItem'
+                advice:
+                  type: string
+              required:
+              - name
+              - items
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RxTemplate'
+        '400':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /prescriptions/{id}:
+    put:
+      operationId: put_prescriptions_id
+      summary: Autosave of the draft only.
+      description: Autosave of the draft only.
+      tags:
+      - Prescriptions
+      x-phase: 5. Prescriptions
+      x-backend-task: BE-032
+      x-frontend-task: FE-018
+      x-in-frontend-mock: 'Yes'
+      x-permission: prescription.write
+      security:
+      - staffBearer: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                items:
+                  type: array
+                  items:
+                    $ref: '#/components/schemas/RxItem'
+                advice:
+                  type: string
+                followUpDate:
+                  type: string
+                  format: date
+                  nullable: true
+              required:
+              - items
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Prescription'
+        '400':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+    get:
+      operationId: get_prescriptions_id
+      summary: Audit view.
+      description: Audit view.
+      tags:
+      - Prescriptions
+      x-phase: 5. Prescriptions
+      x-backend-task: BE-033
+      x-frontend-task: FE-019
+      x-in-frontend-mock: 'Yes'
+      x-permission: patient.read
+      security:
+      - staffBearer: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PrescriptionDocument'
+        '404':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /prescriptions/{id}/revise:
+    post:
+      operationId: post_prescriptions_id_revise
+      summary: Copies items to a new draft; visit back to draft
+      description: Copies items to a new draft; visit back to draft. Old final becomes superseded when the new one is finalised.
+      tags:
+      - Prescriptions
+      x-phase: 5. Prescriptions
+      x-backend-task: BE-032
+      x-frontend-task: FE-019
+      x-in-frontend-mock: 'Yes'
+      x-permission: prescription.write
+      security:
+      - staffBearer: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Prescription'
+        '404':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /prescriptions/{id}/pdf:
+    get:
+      operationId: get_prescriptions_id_pdf
+      summary: PDF generated by worker (Puppeteer) on finalise; same layout as the frontend preview.
+      description: 'PDF generated by worker (Puppeteer) on finalise; same layout as the frontend preview.
+
+
+        Note: Frontend currently draws the PDF in the browser (react-pdf). The server PDF is needed for WhatsApp/email documents.'
+      tags:
+      - Prescriptions
+      x-phase: 5. Prescriptions
+      x-backend-task: BE-033
+      x-frontend-task: FE-019, FE-027
+      x-in-frontend-mock: New
+      x-permission: patient.read or owner
+      security:
+      - staffBearer: []
+      - patientBearer: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  url:
+                    type: string
+                  expiresInSec:
+                    type: integer
+        '404':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '409':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /prescriptions/{id}/send:
+    post:
+      operationId: post_prescriptions_id_send
+      summary: Queue prescription_ready with document (signed URL 1 h)
+      description: Queue prescription_ready with document (signed URL 1 h). Email fails if patient has no email → sentVia
+        status failed.
+      tags:
+      - Prescriptions
+      x-phase: 5. Prescriptions
+      x-backend-task: BE-034
+      x-frontend-task: FE-019
+      x-in-frontend-mock: 'Yes'
+      x-permission: prescription.write
+      security:
+      - staffBearer: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                channel:
+                  type: string
+                  enum:
+                  - whatsapp
+                  - email
+              required:
+              - channel
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Prescription'
+        '400':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /calls/{appointmentId}:
+    get:
+      operationId: get_calls_appointmentId
+      summary: joinOpensAt = start − 15 min
+      description: joinOpensAt = start − 15 min. canJoin when now ≥ joinOpensAt and status booked/checked_in/in_consultation.
+      tags:
+      - Video
+      x-phase: 6. Video Consultation
+      x-backend-task: BE-036
+      x-frontend-task: FE-021, FE-022, FE-024
+      x-in-frontend-mock: 'Yes'
+      x-permission: visit.write (staff)
+      security:
+      - staffBearer: []
+      - patientBearer: []
+      parameters:
+      - name: appointmentId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CallInfo'
+        '404':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /calls/{appointmentId}/consent:
+    post:
+      operationId: post_calls_appointmentId_consent
+      summary: Records teleconsult consent (type, version, IP, time)
+      description: Records teleconsult consent (type, version, IP, time). Required before a token is issued.
+      tags:
+      - Video
+      x-phase: 6. Video Consultation
+      x-backend-task: BE-029
+      x-frontend-task: FE-021
+      x-in-frontend-mock: 'Yes'
+      x-permission: —
+      security:
+      - patientBearer: []
+      parameters:
+      - name: appointmentId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: No content
+        '404':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /calls/{appointmentId}/waiting:
+    post:
+      operationId: post_calls_appointmentId_waiting
+      summary: 'Patient entered waiting room: booked → checked_in; emit appointments.changed so the doctor sees "waiting".'
+      description: 'Patient entered waiting room: booked → checked_in; emit appointments.changed so the doctor sees "waiting".'
+      tags:
+      - Video
+      x-phase: 6. Video Consultation
+      x-backend-task: BE-037
+      x-frontend-task: FE-022
+      x-in-frontend-mock: 'Yes'
+      x-permission: —
+      security:
+      - patientBearer: []
+      parameters:
+      - name: appointmentId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: No content
+        '404':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /calls/{appointmentId}/token:
+    post:
+      operationId: post_calls_appointmentId_token
+      summary: LiveKit AccessToken, ttl 1 h, valid from start−15 min to end+30 min, room = random per appointment
+      description: 'LiveKit AccessToken, ttl 1 h, valid from start−15 min to end+30 min, room = random per appointment. Doctor
+        canPublish; patient subscribe-only until admitted.
+
+
+        Note: Frontend uses a two-tab WebRTC stand-in (callSession.ts); swapping to LiveKit only changes that file.'
+      tags:
+      - Video
+      x-phase: 6. Video Consultation
+      x-backend-task: BE-036
+      x-frontend-task: FE-022, FE-023, FE-024
+      x-in-frontend-mock: New
+      x-permission: visit.write (doctor)
+      security:
+      - staffBearer: []
+      - patientBearer: []
+      parameters:
+      - name: appointmentId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  token:
+                    type: string
+                  url:
+                    type: string
+                  room:
+                    type: string
+                  identity:
+                    type: string
+        '403':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /calls/{appointmentId}/admit:
+    post:
+      operationId: post_calls_appointmentId_admit
+      summary: RoomServiceClient.updateParticipant → canPublish true for the patient.
+      description: RoomServiceClient.updateParticipant → canPublish true for the patient.
+      tags:
+      - Video
+      x-phase: 6. Video Consultation
+      x-backend-task: BE-037
+      x-frontend-task: FE-023
+      x-in-frontend-mock: New
+      x-permission: visit.write
+      security:
+      - staffBearer: []
+      parameters:
+      - name: appointmentId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: No content
+        '404':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '409':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /calls/{appointmentId}/end:
+    post:
+      operationId: post_calls_appointmentId_end
+      summary: Ends the room
+      description: Ends the room. switched_to_phone / failed are logged for quality (BE-041); a free reschedule can be offered.
+      tags:
+      - Video
+      x-phase: 6. Video Consultation
+      x-backend-task: BE-038, BE-041
+      x-frontend-task: FE-023, FE-026
+      x-in-frontend-mock: New
+      x-permission: visit.write
+      security:
+      - staffBearer: []
+      parameters:
+      - name: appointmentId
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason:
+                  type: string
+                  enum:
+                  - completed
+                  - switched_to_phone
+                  - failed
+      responses:
+        '204':
+          description: No content
+        '404':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /calls/{appointmentId}/stats:
+    post:
+      operationId: post_calls_appointmentId_stats
+      summary: Client posts a quality summary at the end → VideoSession.quality.
+      description: Client posts a quality summary at the end → VideoSession.quality.
+      tags:
+      - Video
+      x-phase: 6. Video Consultation
+      x-backend-task: BE-040
+      x-frontend-task: FE-026
+      x-in-frontend-mock: 'Yes'
+      x-permission: —
+      security:
+      - staffBearer: []
+      - patientBearer: []
+      parameters:
+      - name: appointmentId
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                rttMs:
+                  type: integer
+                reconnects:
+                  type: integer
+                ok:
+                  type: boolean
+              required:
+              - rttMs
+              - reconnects
+              - ok
+      responses:
+        '204':
+          description: No content
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /webhooks/livekit:
+    post:
+      operationId: post_webhooks_livekit
+      summary: participant_joined/left, room_finished → VideoSession timestamps and duration.
+      description: participant_joined/left, room_finished → VideoSession timestamps and duration.
+      tags:
+      - Video
+      x-phase: 6. Video Consultation
+      x-backend-task: BE-038
+      x-frontend-task: —
+      x-in-frontend-mock: New
+      x-permission: LiveKit JWT
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: {}
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /patient/me:
+    get:
+      operationId: get_patient_me
+      summary: All family records on this phone in this clinic.
+      description: All family records on this phone in this clinic.
+      tags:
+      - Portal
+      x-phase: 7. Notifications & Portal
+      x-backend-task: BE-046
+      x-frontend-task: FE-027
+      x-in-frontend-mock: 'Yes'
+      x-permission: —
+      security:
+      - patientBearer: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  patients:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Patient'
+                  clinic:
+                    type: object
+                    properties:
+                      name:
+                        type: string
+                      slug:
+                        type: string
+                      phone:
+                        type: string
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /patient/family:
+    post:
+      operationId: post_patient_family
+      summary: Adds a family member under the session phone.
+      description: 'Adds a family member under the session phone.
+
+
+        Note: Not in the sheet.'
+      tags:
+      - Portal
+      x-phase: 7. Notifications & Portal
+      x-backend-task: BE-062
+      x-frontend-task: FE-027
+      x-in-frontend-mock: 'Yes'
+      x-permission: —
+      security:
+      - patientBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                dob:
+                  type: string
+                  format: date
+                gender:
+                  type: string
+                  enum:
+                  - male
+                  - female
+                  - other
+              required:
+              - name
+              - gender
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Patient'
+        '400':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /patient/appointments:
+    get:
+      operationId: get_patient_appointments
+      summary: All family members; excludes unpaid pending bookings.
+      description: All family members; excludes unpaid pending bookings.
+      tags:
+      - Portal
+      x-phase: 7. Notifications & Portal
+      x-backend-task: BE-046
+      x-frontend-task: FE-027
+      x-in-frontend-mock: 'Yes'
+      x-permission: —
+      security:
+      - patientBearer: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PatientAppointment'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /patient/prescriptions:
+    get:
+      operationId: get_patient_prescriptions
+      summary: Audit view.
+      description: Audit view.
+      tags:
+      - Portal
+      x-phase: 7. Notifications & Portal
+      x-backend-task: BE-046
+      x-frontend-task: FE-027
+      x-in-frontend-mock: 'Yes'
+      x-permission: —
+      security:
+      - patientBearer: []
+      parameters:
+      - name: patientId
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PrescriptionDocument'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /patient/visits:
+    get:
+      operationId: get_patient_visits
+      summary: Finalised visits only; no doctor notes.
+      description: Finalised visits only; no doctor notes.
+      tags:
+      - Portal
+      x-phase: 7. Notifications & Portal
+      x-backend-task: BE-046
+      x-frontend-task: FE-027
+      x-in-frontend-mock: 'Yes'
+      x-permission: —
+      security:
+      - patientBearer: []
+      parameters:
+      - name: patientId
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id:
+                      type: string
+                    date:
+                      type: string
+                      format: date-time
+                    diagnosis:
+                      type: array
+                      items:
+                        type: string
+                    complaints:
+                      type: string
+                    doctorName:
+                      type: string
+                    followUpDate:
+                      type: string
+                      format: date
+                      nullable: true
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /patient/attachments:
+    get:
+      operationId: get_patient_attachments
+      summary: /patient/attachments
+      description: ''
+      tags:
+      - Portal
+      x-phase: 7. Notifications & Portal
+      x-backend-task: BE-046
+      x-frontend-task: FE-027
+      x-in-frontend-mock: 'Yes'
+      x-permission: —
+      security:
+      - patientBearer: []
+      parameters:
+      - name: patientId
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Attachment'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+    post:
+      operationId: post_patient_attachments
+      summary: Upload reports before the visit or during a call.
+      description: Upload reports before the visit or during a call.
+      tags:
+      - Portal
+      x-phase: 7. Notifications & Portal
+      x-backend-task: BE-046, BE-039
+      x-frontend-task: FE-025, FE-027
+      x-in-frontend-mock: 'Yes'
+      x-permission: —
+      security:
+      - patientBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+              - $ref: '#/components/schemas/NewAttachment'
+              - type: object
+                properties:
+                  patientId:
+                    type: string
+                required:
+                - patientId
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Attachment'
+        '403':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /patient/data-request:
+    post:
+      operationId: post_patient_data_request
+      summary: Logs a DPDP request for admin review (30-day SLA); emails the clinic privacy contact.
+      description: Logs a DPDP request for admin review (30-day SLA); emails the clinic privacy contact.
+      tags:
+      - Portal
+      x-phase: 7. Notifications & Portal
+      x-backend-task: BE-030
+      x-frontend-task: FE-027
+      x-in-frontend-mock: 'Yes'
+      x-permission: —
+      security:
+      - patientBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                type:
+                  type: string
+                  enum:
+                  - export
+                  - delete
+                  - withdraw_consent
+                patientId:
+                  type: string
+              required:
+              - type
+              - patientId
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                  reference:
+                    type: string
+        '403':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /webhooks/whatsapp:
+    post:
+      operationId: post_webhooks_whatsapp
+      summary: Delivery status → Notification.status; GET variant for verify challenge.
+      description: Delivery status → Notification.status; GET variant for verify challenge.
+      tags:
+      - Notifications
+      x-phase: 7. Notifications & Portal
+      x-backend-task: BE-042
+      x-frontend-task: —
+      x-in-frontend-mock: New
+      x-permission: Meta X-Hub-Signature-256
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: {}
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /dev/notifications:
+    get:
+      operationId: get_dev_notifications
+      summary: Message Inbox for testing without WhatsApp/SMS
+      description: Message Inbox for testing without WhatsApp/SMS. Route must not exist in production.
+      tags:
+      - Dev tools
+      x-phase: 7. Notifications & Portal
+      x-backend-task: BE-063
+      x-frontend-task: FE-038
+      x-in-frontend-mock: 'Yes'
+      x-permission: admin or superadmin
+      security:
+      - staffBearer: []
+      parameters:
+      - name: q
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Notification'
+        '403':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /dev/run-reminders:
+    post:
+      operationId: post_dev_run_reminders
+      summary: Runs the 24 h / 1 h reminder pass now (demo).
+      description: Runs the 24 h / 1 h reminder pass now (demo).
+      tags:
+      - Dev tools
+      x-phase: 7. Notifications & Portal
+      x-backend-task: BE-063
+      x-frontend-task: FE-038
+      x-in-frontend-mock: 'Yes'
+      x-permission: admin or superadmin
+      security:
+      - staffBearer: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sent:
+                    type: integer
+        '403':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /dev/reset:
+    post:
+      operationId: post_dev_reset
+      summary: Re-seeds demo data
+      description: Re-seeds demo data. Dev/staging only.
+      tags:
+      - Dev tools
+      x-phase: 7. Notifications & Portal
+      x-backend-task: BE-063
+      x-frontend-task: FE-038
+      x-in-frontend-mock: 'Yes'
+      x-permission: admin or superadmin
+      security:
+      - staffBearer: []
+      responses:
+        '204':
+          description: No content
+        '403':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /reports/summary:
+    get:
+      operationId: get_reports_summary
+      summary: Excludes cancelled
+      description: Excludes cancelled. Revenue = captured − refunded, in paise. Cache 10 min. CSV is built in the browser.
+      tags:
+      - Reports
+      x-phase: 8. Reports, Billing & AI
+      x-backend-task: BE-047
+      x-frontend-task: FE-029
+      x-in-frontend-mock: 'Yes'
+      x-permission: reports.read
+      security:
+      - staffBearer: []
+      parameters:
+      - name: from
+        in: query
+        required: false
+        schema:
+          type: string
+          format: date
+      - name: to
+        in: query
+        required: false
+        schema:
+          type: string
+          format: date
+      - name: doctorId
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReportsSummary'
+        '403':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /billing:
+    get:
+      operationId: get_billing
+      summary: /billing
+      description: ''
+      tags:
+      - Billing
+      x-phase: 8. Reports, Billing & AI
+      x-backend-task: BE-048
+      x-frontend-task: FE-030
+      x-in-frontend-mock: 'Yes'
+      x-permission: billing.manage
+      security:
+      - staffBearer: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  plan:
+                    $ref: '#/components/schemas/PlanState'
+                  plans:
+                    type: object
+                  invoices:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                        date:
+                          type: string
+                          format: date
+                        amount:
+                          type: integer
+                          description: Amount in paise (₹1 = 100)
+                        status:
+                          type: string
+                  doctors:
+                    type: integer
+        '403':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /billing/subscribe:
+    post:
+      operationId: post_billing_subscribe
+      summary: Creates Razorpay subscription; plan becomes active on subscription.activated/charged webhook
+      description: 'Creates Razorpay subscription; plan becomes active on subscription.activated/charged webhook. Downgrade
+        blocked if active doctors > new limit.
+
+
+        Note: Mock takes {plan, outcome} to simulate success/failure and returns PlanState directly.'
+      tags:
+      - Billing
+      x-phase: 8. Reports, Billing & AI
+      x-backend-task: BE-048
+      x-frontend-task: FE-030
+      x-in-frontend-mock: Changed
+      x-permission: billing.manage
+      security:
+      - staffBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                plan:
+                  type: string
+                  enum:
+                  - solo
+                  - clinic
+                  - multi
+              required:
+              - plan
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  subscriptionId:
+                    type: string
+                  shortUrl:
+                    type: string
+        '402':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /billing/simulate:
+    post:
+      operationId: post_billing_simulate
+      summary: Demo switch for trial/payment-failed/read-only banners
+      description: Demo switch for trial/payment-failed/read-only banners. Dev only.
+      tags:
+      - Billing
+      x-phase: 8. Reports, Billing & AI
+      x-backend-task: BE-063
+      x-frontend-task: FE-030
+      x-in-frontend-mock: 'Yes'
+      x-permission: billing.manage
+      security:
+      - staffBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status:
+                  type: string
+                  enum:
+                  - trialing
+                  - active
+                  - payment_failed
+                  - read_only
+              required:
+              - status
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlanState'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /ai/dictation:
+    post:
+      operationId: post_ai_dictation
+      summary: Transcribe → structured JSON → match names to medicine master
+      description: 'Transcribe → structured JSON → match names to medicine master. Nothing saved; audio deleted. Per-clinic
+        flag settings.flags.aiDictation and monthly quota.
+
+
+        Note: Frontend mock sends {size} JSON; switch to multipart audio upload.'
+      tags:
+      - AI
+      x-phase: 8. Reports, Billing & AI
+      x-backend-task: BE-051
+      x-frontend-task: FE-031
+      x-in-frontend-mock: Changed
+      x-permission: prescription.write
+      security:
+      - staffBearer: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                audio:
+                  type: string
+                  format: binary
+              required:
+              - audio
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  transcript:
+                    type: string
+                  rows:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/RxItem'
+        '403':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '429':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /admin/clinics:
+    get:
+      operationId: get_admin_clinics
+      summary: No clinical data.
+      description: No clinical data.
+      tags:
+      - Admin
+      x-phase: 8. Reports, Billing & AI
+      x-backend-task: BE-052
+      x-frontend-task: FE-032
+      x-in-frontend-mock: 'Yes'
+      x-permission: platform.admin
+      security:
+      - staffBearer: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PlatformClinic'
+        '403':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /admin/clinics/{id}/{action}:
+    post:
+      operationId: post_admin_clinics_id_action
+      summary: 'extend-trial: +14 days from max(today, trialEndsAt)'
+      description: 'extend-trial: +14 days from max(today, trialEndsAt). suspend → read_only. reactivate → active, renews
+        in 30 days. Audit.'
+      tags:
+      - Admin
+      x-phase: 8. Reports, Billing & AI
+      x-backend-task: BE-052
+      x-frontend-task: FE-032
+      x-in-frontend-mock: 'Yes'
+      x-permission: platform.admin
+      security:
+      - staffBearer: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: action
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlanState'
+        '404':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /admin/video-quality:
+    get:
+      operationId: get_admin_video_quality
+      summary: 'Per clinic: calls, success %, avg RTT, reconnects.'
+      description: 'Per clinic: calls, success %, avg RTT, reconnects.'
+      tags:
+      - Admin
+      x-phase: 8. Reports, Billing & AI
+      x-backend-task: BE-040, BE-052
+      x-frontend-task: FE-032
+      x-in-frontend-mock: 'Yes'
+      x-permission: platform.admin
+      security:
+      - staffBearer: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/VideoQualityRow'
+        '403':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+components:
+  securitySchemes:
+    staffBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Staff access token (15 min)
+    patientBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Patient access token from phone OTP
+    refreshCookie:
+      type: apiKey
+      in: cookie
+      name: ms_staff_rt
+      description: httpOnly refresh cookie (ms_patient_rt for patients)
+  schemas:
+    ApiError:
+      type: object
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        requestId:
+          type: string
+        fields:
+          type: object
+          additionalProperties:
+            type: string
+      required:
+      - code
+      - message
+    StaffUser:
+      type: object
+      properties:
+        id:
+          type: string
+        clinicId:
+          type: string
+          nullable: true
+        name:
+          type: string
+        email:
+          type: string
+        role:
+          type: string
+          enum:
+          - admin
+          - doctor
+          - receptionist
+          - superadmin
+        doctorId:
+          type: string
+          nullable: true
+        twoFactorEnabled:
+          type: boolean
+        status:
+          type: string
+          enum:
+          - active
+          - invited
+          - deactivated
+        permissions:
+          type: array
+          items:
+            type: string
+            enum:
+            - clinic.manage
+            - staff.manage
+            - schedule.manage
+            - appointment.manage
+            - queue.manage
+            - patient.read
+            - patient.read.limited
+            - patient.write
+            - patient.phone.full
+            - visit.write
+            - prescription.write
+            - payment.read
+            - payment.refund
+            - reports.read
+            - billing.manage
+            - platform.admin
+            - dev.inbox
+      required:
+      - id
+      - clinicId
+      - name
+      - email
+      - role
+      - twoFactorEnabled
+      - status
+      - permissions
+    LoginResult:
+      type: object
+      properties:
+        twoFactorRequired:
+          type: boolean
+        twoFactorSetupRequired:
+          type: boolean
+        challengeId:
+          type: string
+        accessToken:
+          type: string
+        user:
+          $ref: '#/components/schemas/StaffUser'
+      description: Either a challenge (2FA needed) or a session (accessToken + user). The refresh token is set as an httpOnly
+        cookie.
+    PlanState:
+      type: object
+      properties:
+        plan:
+          type: string
+          enum:
+          - trial
+          - solo
+          - clinic
+          - multi
+        status:
+          type: string
+          enum:
+          - trialing
+          - active
+          - payment_failed
+          - read_only
+        trialEndsAt:
+          type: string
+          format: date
+          nullable: true
+        renewsAt:
+          type: string
+          format: date
+          nullable: true
+        doctorLimit:
+          type: integer
+      required:
+      - plan
+      - status
+      - doctorLimit
+    ClinicSettings:
+      type: object
+      properties:
+        reminder24h:
+          type: boolean
+        reminder1h:
+          type: boolean
+        followUpReminder:
+          type: boolean
+        cancellationWindowHours:
+          type: integer
+        refundPercentInsideWindow:
+          type: integer
+        refundPercentOutsideWindow:
+          type: integer
+        flags:
+          type: object
+          properties:
+            aiDictation:
+              type: boolean
+            tvMode:
+              type: boolean
+    Clinic:
+      type: object
+      properties:
+        id:
+          type: string
+        slug:
+          type: string
+        name:
+          type: string
+        phone:
+          type: string
+        email:
+          type: string
+        address:
+          type: string
+        city:
+          type: string
+        about:
+          type: string
+        logoFileId:
+          type: string
+          nullable: true
+        letterheadNote:
+          type: string
+        onboardingStep:
+          type: integer
+          minimum: 0
+          maximum: 6
+        onboardingDone:
+          type: boolean
+        plan:
+          $ref: '#/components/schemas/PlanState'
+        settings:
+          $ref: '#/components/schemas/ClinicSettings'
+        createdAt:
+          type: string
+          format: date-time
+      required:
+      - id
+      - slug
+      - name
+      - onboardingStep
+      - onboardingDone
+      - plan
+      - settings
+    Doctor:
+      type: object
+      properties:
+        id:
+          type: string
+        clinicId:
+          type: string
+        userId:
+          type: string
+          nullable: true
+        name:
+          type: string
+        specialty:
+          type: string
+        qualification:
+          type: string
+        registrationNo:
+          type: string
+        feeClinic:
+          type: integer
+          description: Amount in paise (₹1 = 100)
+        feeVideo:
+          type: integer
+          description: Amount in paise (₹1 = 100)
+        slotMinutes:
+          type: integer
+        bio:
+          type: string
+        signatureFileId:
+          type: string
+          nullable: true
+        active:
+          type: boolean
+        color:
+          type: string
+          example: '#0f766e'
+      required:
+      - id
+      - clinicId
+      - name
+      - feeClinic
+      - feeVideo
+      - slotMinutes
+      - active
+      - color
+    ScheduleBlock:
+      type: object
+      properties:
+        id:
+          type: string
+        weekday:
+          type: integer
+          minimum: 0
+          maximum: 6
+          description: 0 = Sunday
+        start:
+          type: string
+          pattern: ^\d{2}:\d{2}$
+          example: 09:00
+        end:
+          type: string
+          pattern: ^\d{2}:\d{2}$
+          example: 09:00
+        mode:
+          type: string
+          enum:
+          - clinic
+          - video
+          - both
+        slotMinutes:
+          type: integer
+      required:
+      - weekday
+      - start
+      - end
+      - mode
+      - slotMinutes
+    Leave:
+      type: object
+      properties:
+        id:
+          type: string
+        doctorId:
+          type: string
+        from:
+          type: string
+          format: date
+        to:
+          type: string
+          format: date
+        reason:
+          type: string
+      required:
+      - id
+      - doctorId
+      - from
+      - to
+    Slot:
+      type: object
+      properties:
+        start:
+          type: string
+          format: date-time
+        end:
+          type: string
+          format: date-time
+        available:
+          type: boolean
+      required:
+      - start
+      - end
+      - available
+    Patient:
+      type: object
+      properties:
+        id:
+          type: string
+        clinicId:
+          type: string
+        name:
+          type: string
+        phone:
+          type: string
+          description: E.164, e.g. +919876543210. Masked for roles without patient.phone.full
+        dob:
+          type: string
+          format: date
+          nullable: true
+        ageYears:
+          type: integer
+          nullable: true
+        gender:
+          type: string
+          enum:
+          - male
+          - female
+          - other
+        bloodGroup:
+          type: string
+          nullable: true
+        allergies:
+          type: array
+          items:
+            type: string
+        conditions:
+          type: array
+          items:
+            type: string
+        email:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        lastVisitAt:
+          type: string
+          format: date-time
+          nullable: true
+      required:
+      - id
+      - clinicId
+      - name
+      - phone
+      - gender
+      - allergies
+      - conditions
+      - createdAt
+    NewPatient:
+      type: object
+      properties:
+        name:
+          type: string
+        phone:
+          type: string
+        gender:
+          type: string
+          enum:
+          - male
+          - female
+          - other
+        dob:
+          type: string
+          format: date
+          nullable: true
+        ageYears:
+          type: integer
+          nullable: true
+        email:
+          type: string
+          nullable: true
+      required:
+      - name
+      - phone
+      - gender
+    Appointment:
+      type: object
+      properties:
+        id:
+          type: string
+        clinicId:
+          type: string
+        doctorId:
+          type: string
+        patientId:
+          type: string
+        start:
+          type: string
+          format: date-time
+        end:
+          type: string
+          format: date-time
+        type:
+          type: string
+          enum:
+          - clinic
+          - video
+        status:
+          type: string
+          enum:
+          - booked
+          - checked_in
+          - in_consultation
+          - completed
+          - no_show
+          - cancelled
+        source:
+          type: string
+          enum:
+          - online
+          - walk_in
+          - reception
+        token:
+          type: integer
+          nullable: true
+        checkedInAt:
+          type: string
+          format: date-time
+          nullable: true
+        paymentStatus:
+          type: string
+          enum:
+          - unpaid
+          - paid
+          - refunded
+          - partially_refunded
+        fee:
+          type: integer
+          description: Amount in paise (₹1 = 100)
+        consentAt:
+          type: string
+          format: date-time
+          nullable: true
+        visitId:
+          type: string
+          nullable: true
+        reason:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+      required:
+      - id
+      - clinicId
+      - doctorId
+      - patientId
+      - start
+      - end
+      - type
+      - status
+      - source
+      - paymentStatus
+      - fee
+      - createdAt
+    AppointmentWithRefs:
+      allOf:
+      - $ref: '#/components/schemas/Appointment'
+      - type: object
+        properties:
+          patient:
+            type: object
+            properties:
+              id:
+                type: string
+              name:
+                type: string
+              phone:
+                type: string
+              gender:
+                type: string
+              ageYears:
+                type: integer
+                nullable: true
+              dob:
+                type: string
+                format: date
+                nullable: true
+              allergies:
+                type: array
+                items:
+                  type: string
+          doctor:
+            type: object
+            properties:
+              id:
+                type: string
+              name:
+                type: string
+              specialty:
+                type: string
+              color:
+                type: string
+        required:
+        - patient
+        - doctor
+    Vitals:
+      type: object
+      properties:
+        bpSystolic:
+          type: integer
+          nullable: true
+        bpDiastolic:
+          type: integer
+          nullable: true
+        pulse:
+          type: integer
+          nullable: true
+        tempC:
+          type: number
+          nullable: true
+        spo2:
+          type: integer
+          nullable: true
+        weightKg:
+          type: number
+          nullable: true
+        heightCm:
+          type: number
+          nullable: true
+    Visit:
+      type: object
+      properties:
+        id:
+          type: string
+        clinicId:
+          type: string
+        appointmentId:
+          type: string
+          nullable: true
+        patientId:
+          type: string
+        doctorId:
+          type: string
+        date:
+          type: string
+          format: date-time
+        vitals:
+          $ref: '#/components/schemas/Vitals'
+        complaints:
+          type: string
+        examination:
+          type: string
+        diagnosis:
+          type: array
+          items:
+            type: string
+        notes:
+          type: string
+        status:
+          type: string
+          enum:
+          - draft
+          - finalised
+        followUpDate:
+          type: string
+          format: date
+          nullable: true
+        updatedAt:
+          type: string
+          format: date-time
+      required:
+      - id
+      - patientId
+      - doctorId
+      - date
+      - vitals
+      - status
+    RxItem:
+      type: object
+      properties:
+        id:
+          type: string
+        medicine:
+          type: string
+        strength:
+          type: string
+        form:
+          type: string
+        dose:
+          type: string
+          example: 1-0-1
+        timing:
+          type: string
+          enum:
+          - before_food
+          - after_food
+          - with_food
+          - empty_stomach
+          - any
+        days:
+          type: integer
+        instructions:
+          type: string
+        aiDraft:
+          type: boolean
+        unmatched:
+          type: boolean
+      required:
+      - medicine
+      - dose
+      - timing
+      - days
+    Prescription:
+      type: object
+      properties:
+        id:
+          type: string
+        clinicId:
+          type: string
+        visitId:
+          type: string
+        patientId:
+          type: string
+        doctorId:
+          type: string
+        version:
+          type: integer
+        status:
+          type: string
+          enum:
+          - draft
+          - final
+          - superseded
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/RxItem'
+        advice:
+          type: string
+        followUpDate:
+          type: string
+          format: date
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        finalisedAt:
+          type: string
+          format: date-time
+          nullable: true
+        sentVia:
+          type: array
+          items:
+            type: object
+            properties:
+              channel:
+                type: string
+                enum:
+                - whatsapp
+                - email
+              status:
+                type: string
+                enum:
+                - queued
+                - sent
+                - delivered
+                - failed
+              at:
+                type: string
+                format: date-time
+      required:
+      - id
+      - visitId
+      - patientId
+      - doctorId
+      - version
+      - status
+      - items
+      - advice
+      - sentVia
+    PrescriptionDocument:
+      type: object
+      properties:
+        prescription:
+          $ref: '#/components/schemas/Prescription'
+        visit:
+          type: object
+          properties:
+            date:
+              type: string
+              format: date-time
+            vitals:
+              $ref: '#/components/schemas/Vitals'
+            complaints:
+              type: string
+            diagnosis:
+              type: array
+              items:
+                type: string
+          nullable: true
+        doctor:
+          type: object
+          properties:
+            name:
+              type: string
+            qualification:
+              type: string
+            registrationNo:
+              type: string
+            specialty:
+              type: string
+            signatureFileId:
+              type: string
+              nullable: true
+        clinic:
+          type: object
+          properties:
+            name:
+              type: string
+            address:
+              type: string
+            city:
+              type: string
+            phone:
+              type: string
+            email:
+              type: string
+            logoFileId:
+              type: string
+              nullable: true
+            letterheadNote:
+              type: string
+        patient:
+          type: object
+          properties:
+            name:
+              type: string
+            ageYears:
+              type: integer
+              nullable: true
+            gender:
+              type: string
+            allergies:
+              type: array
+              items:
+                type: string
+            phone:
+              type: string
+        versions:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+              version:
+                type: integer
+              status:
+                type: string
+              finalisedAt:
+                type: string
+                format: date-time
+                nullable: true
+      description: Everything needed to draw the prescription on letterhead (the frontend renders the PDF from this).
+    Consultation:
+      type: object
+      properties:
+        appointment:
+          $ref: '#/components/schemas/AppointmentWithRefs'
+        visit:
+          $ref: '#/components/schemas/Visit'
+        prescription:
+          allOf:
+          - $ref: '#/components/schemas/Prescription'
+          nullable: true
+        versions:
+          type: array
+          items:
+            $ref: '#/components/schemas/Prescription'
+        patient:
+          $ref: '#/components/schemas/Patient'
+        pastDiagnoses:
+          type: array
+          items:
+            type: string
+    Medicine:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        strength:
+          type: string
+        form:
+          type: string
+        favourite:
+          type: boolean
+      required:
+      - id
+      - name
+    RxTemplate:
+      type: object
+      properties:
+        id:
+          type: string
+        doctorId:
+          type: string
+        name:
+          type: string
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/RxItem'
+        advice:
+          type: string
+      required:
+      - id
+      - name
+      - items
+    Attachment:
+      type: object
+      properties:
+        id:
+          type: string
+        clinicId:
+          type: string
+        patientId:
+          type: string
+        visitId:
+          type: string
+          nullable: true
+        fileId:
+          type: string
+        name:
+          type: string
+        mime:
+          type: string
+        size:
+          type: integer
+        kind:
+          type: string
+          enum:
+          - blood_test
+          - x_ray
+          - scan
+          - ecg
+          - prescription
+          - other
+        uploadedBy:
+          type: string
+          enum:
+          - staff
+          - patient
+        createdAt:
+          type: string
+          format: date-time
+      required:
+      - id
+      - patientId
+      - fileId
+      - name
+      - mime
+      - size
+      - kind
+      - uploadedBy
+      - createdAt
+    NewAttachment:
+      type: object
+      properties:
+        fileId:
+          type: string
+        name:
+          type: string
+        mime:
+          type: string
+        size:
+          type: integer
+        kind:
+          type: string
+          enum:
+          - blood_test
+          - x_ray
+          - scan
+          - ecg
+          - prescription
+          - other
+        visitId:
+          type: string
+          nullable: true
+      required:
+      - fileId
+      - name
+      - mime
+      - size
+      - kind
+    Payment:
+      type: object
+      properties:
+        id:
+          type: string
+        clinicId:
+          type: string
+        appointmentId:
+          type: string
+          nullable: true
+        patientId:
+          type: string
+        patientName:
+          type: string
+        amount:
+          type: integer
+          description: Amount in paise (₹1 = 100)
+        method:
+          type: string
+          enum:
+          - upi
+          - card
+          - cash
+          - netbanking
+        status:
+          type: string
+          enum:
+          - captured
+          - failed
+          - pending
+        refundStatus:
+          type: string
+          enum:
+          - none
+          - partial
+          - full
+        refundedAmount:
+          type: integer
+          description: Amount in paise (₹1 = 100)
+        gatewayRef:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+      required:
+      - id
+      - amount
+      - method
+      - status
+      - refundStatus
+      - refundedAmount
+      - createdAt
+    Notification:
+      type: object
+      properties:
+        id:
+          type: string
+        clinicId:
+          type: string
+          nullable: true
+        channel:
+          type: string
+          enum:
+          - whatsapp
+          - sms
+          - email
+        recipient:
+          type: string
+        template:
+          type: string
+        text:
+          type: string
+        otp:
+          type: string
+          nullable: true
+        status:
+          type: string
+          enum:
+          - queued
+          - sent
+          - delivered
+          - failed
+        createdAt:
+          type: string
+          format: date-time
+    TimelineItem:
+      type: object
+      properties:
+        id:
+          type: string
+        kind:
+          type: string
+          enum:
+          - visit
+          - prescription
+          - report
+          - appointment
+          - payment
+        date:
+          type: string
+          format: date-time
+        title:
+          type: string
+        subtitle:
+          type: string
+        refId:
+          type: string
+      required:
+      - id
+      - kind
+      - date
+      - title
+      - refId
+    PatientSession:
+      type: object
+      properties:
+        accessToken:
+          type: string
+        phone:
+          type: string
+        clinicId:
+          type: string
+        patients:
+          type: array
+          items:
+            $ref: '#/components/schemas/Patient'
+        activePatientId:
+          type: string
+      required:
+      - accessToken
+      - phone
+      - clinicId
+      - patients
+      - activePatientId
+    RefundPreview:
+      type: object
+      properties:
+        amount:
+          type: integer
+          description: Amount in paise (₹1 = 100)
+        percent:
+          type: integer
+        windowHours:
+          type: integer
+        hoursLeft:
+          type: number
+    ReportsSummary:
+      type: object
+      properties:
+        appointments:
+          type: integer
+        completed:
+          type: integer
+        noShows:
+          type: integer
+        revenue:
+          type: integer
+          description: Amount in paise (₹1 = 100)
+        byDay:
+          type: array
+          items:
+            type: object
+            properties:
+              day:
+                type: string
+                format: date
+              clinic:
+                type: integer
+              video:
+                type: integer
+              revenue:
+                type: integer
+                description: Amount in paise (₹1 = 100)
+        perDoctor:
+          type: array
+          items:
+            type: object
+            properties:
+              doctorId:
+                type: string
+              name:
+                type: string
+              appointments:
+                type: integer
+              completed:
+                type: integer
+              noShows:
+                type: integer
+              revenue:
+                type: integer
+                description: Amount in paise (₹1 = 100)
+    PlatformClinic:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        city:
+          type: string
+        plan:
+          $ref: '#/components/schemas/PlanState'
+        doctors:
+          type: integer
+        appointments30d:
+          type: integer
+        videoCalls30d:
+          type: integer
+        createdAt:
+          type: string
+          format: date-time
+    VideoQualityRow:
+      type: object
+      properties:
+        clinicId:
+          type: string
+        clinicName:
+          type: string
+        calls:
+          type: integer
+        successRate:
+          type: number
+        avgRttMs:
+          type: integer
+        reconnects:
+          type: integer
+    CallInfo:
+      type: object
+      properties:
+        appointment:
+          $ref: '#/components/schemas/AppointmentWithRefs'
+        joinOpensAt:
+          type: string
+          format: date-time
+        canJoin:
+          type: boolean
+        consentGiven:
+          type: boolean
+        clinicName:
+          type: string
+    PublicClinic:
+      type: object
+      properties:
+        clinic:
+          type: object
+          properties:
+            id:
+              type: string
+            slug:
+              type: string
+            name:
+              type: string
+            address:
+              type: string
+            city:
+              type: string
+            phone:
+              type: string
+            about:
+              type: string
+            logoFileId:
+              type: string
+              nullable: true
+            letterheadNote:
+              type: string
+        doctors:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+              name:
+                type: string
+              specialty:
+                type: string
+              qualification:
+                type: string
+              feeClinic:
+                type: integer
+                description: Amount in paise (₹1 = 100)
+              feeVideo:
+                type: integer
+                description: Amount in paise (₹1 = 100)
+              bio:
+                type: string
+              color:
+                type: string
+              slotMinutes:
+                type: integer
+    PatientAppointment:
+      allOf:
+      - $ref: '#/components/schemas/AppointmentWithRefs'
+      - type: object
+        properties:
+          joinOpensAt:
+            type: string
+            format: date-time
+    Ok:
+      type: object
+      properties:
+        ok:
+          type: boolean

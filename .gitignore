@@ -1,0 +1,18 @@
+# Dependencies
+node_modules/
+
+# Build & generated
+dist/
+src/generated/
+
+# Environment
+.env
+.env.*
+!.env.example
+
+# Logs & OS
+logs/
+*.log
+.DS_Store
+Thumbs.db
+coverage/
