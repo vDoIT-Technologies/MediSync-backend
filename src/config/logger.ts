@@ -1,34 +1,59 @@
-import pino from 'pino'
+import pino, { type DestinationStream, type LoggerOptions } from 'pino'
 import { env } from './env.js'
 
-/**
- * Pino logger configured with PHI/PII redaction paths per BE-005 / BE-001.
- * Never logs patient names, phones, emails, diagnoses, clinical notes, or OTPs.
- */
-export const logger = pino({
+const SENSITIVE_FIELDS = [
+  'authorization',
+  'cookie',
+  'set-cookie',
+  'x-api-key',
+  'password',
+  'otp',
+  'code',
+  'totpCode',
+  'totpSecret',
+  'secret',
+  'token',
+  'accessToken',
+  'refreshToken',
+  'name',
+  'patientName',
+  'doctorName',
+  'fullName',
+  'phone',
+  'mobile',
+  'email',
+  'diagnosis',
+  'notes',
+  'complaints',
+  'examination',
+  'allergies',
+  'conditions',
+  'prescription',
+  'medicines',
+  'dob',
+  'dateOfBirth',
+  'address',
+] as const
+
+export const LOGGER_REDACT_PATHS: string[] = [
+  'req.headers.authorization',
+  'req.headers.cookie',
+  'req.headers["x-api-key"]',
+  'res.headers["set-cookie"]',
+  ...SENSITIVE_FIELDS.flatMap((field) => [
+    field,
+    `*.${field}`,
+    `*.*.${field}`,
+    `req.body.${field}`,
+    `req.body.*.${field}`,
+    `req.query.${field}`,
+  ]),
+]
+
+export const loggerOptions: LoggerOptions = {
   level: env.LOG_LEVEL,
   redact: {
-    paths: [
-      'req.headers.authorization',
-      'req.headers.cookie',
-      'req.body.password',
-      'req.body.otp',
-      'req.body.code',
-      'req.body.name',
-      'req.body.phone',
-      'req.body.email',
-      'req.body.diagnosis',
-      'req.body.notes',
-      'req.body.complaints',
-      'req.body.examination',
-      'req.body.allergies',
-      'req.body.conditions',
-      '*.password',
-      '*.otp',
-      '*.diagnosis',
-      '*.notes',
-      '*.phone',
-    ],
+    paths: LOGGER_REDACT_PATHS,
     censor: '[REDACTED]',
   },
   ...(env.NODE_ENV === 'development'
@@ -39,4 +64,23 @@ export const logger = pino({
         },
       }
     : {}),
-})
+}
+
+/**
+ * Pino logger configured with PHI/PII redaction paths per BE-005.
+ * Never logs patient names, phones, emails, diagnoses, clinical notes, or OTPs.
+ */
+export function createLogger(destination?: DestinationStream) {
+  if (destination) {
+    return pino(
+      {
+        level: env.LOG_LEVEL,
+        redact: loggerOptions.redact,
+      },
+      destination,
+    )
+  }
+  return pino(loggerOptions)
+}
+
+export const logger = createLogger()

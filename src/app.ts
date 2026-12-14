@@ -12,12 +12,50 @@ import { env } from './config/env.js'
 import { basePrisma } from './config/db.js'
 import { logger } from './config/logger.js'
 import { redis } from './config/redis.js'
+import { checkS3Health, type DependencyCheckStatus } from './config/s3.js'
 import { errorMiddleware } from './middlewares/error.middleware.js'
 import { requestIdMiddleware } from './middlewares/requestId.middleware.js'
+import { authRouter } from './modules/auth/auth.routes.js'
 import { AppError } from './utils/error.js'
 
-export function createApp() {
+export interface ReadinessProbes {
+  checkPostgres: () => Promise<boolean>
+  checkRedis: () => Promise<boolean>
+  checkS3: () => Promise<DependencyCheckStatus>
+}
+
+export interface CreateAppOptions {
+  probes?: Partial<ReadinessProbes>
+}
+
+const APP_VERSION = process.env.npm_package_version ?? '1.0.0'
+
+const defaultProbes: ReadinessProbes = {
+  checkPostgres: async () => {
+    try {
+      await basePrisma.$queryRaw`SELECT 1`
+      return true
+    } catch {
+      return false
+    }
+  },
+  checkRedis: async () => {
+    try {
+      await redis.ping()
+      return true
+    } catch {
+      return false
+    }
+  },
+  checkS3: () => checkS3Health(),
+}
+
+export function createApp(options: CreateAppOptions = {}) {
   const app = express()
+  const probes: ReadinessProbes = {
+    ...defaultProbes,
+    ...options.probes,
+  }
 
   app.set('trust proxy', 1)
 
@@ -44,26 +82,42 @@ export function createApp() {
 
   // Health & readiness probes
   app.get('/api/health', (_req, res) => {
-    res.json({ ok: true, service: 'medisync-api', timestamp: new Date().toISOString() })
+    res.json({
+      ok: true,
+      status: 'ok',
+      service: 'medisync-api',
+      version: APP_VERSION,
+      timestamp: new Date().toISOString(),
+    })
   })
 
   app.get('/api/ready', async (_req, res) => {
-    const checks: Record<string, 'ok' | 'error'> = { postgres: 'error', redis: 'error' }
-    try {
-      await basePrisma.$queryRaw`SELECT 1`
-      checks.postgres = 'ok'
-    } catch {
-      checks.postgres = 'error'
+    const [pgOk, redisOk, s3Status] = await Promise.all([
+      probes.checkPostgres(),
+      probes.checkRedis(),
+      probes.checkS3(),
+    ])
+
+    const checks: {
+      postgres: 'ok' | 'error'
+      redis: 'ok' | 'error'
+      s3: DependencyCheckStatus
+    } = {
+      postgres: pgOk ? 'ok' : 'error',
+      redis: redisOk ? 'ok' : 'error',
+      s3: s3Status,
     }
-    try {
-      await redis.ping()
-      checks.redis = 'ok'
-    } catch {
-      checks.redis = 'error'
-    }
-    const allOk = checks.postgres === 'ok' && checks.redis === 'ok'
-    res.status(allOk ? 200 : 503).json({ ok: allOk, checks })
+
+    const allOk = checks.postgres === 'ok' && checks.redis === 'ok' && checks.s3 !== 'error'
+    res.status(allOk ? 200 : 503).json({
+      ok: allOk,
+      status: allOk ? 'ok' : 'degraded',
+      checks,
+    })
   })
+
+  // Feature routes
+  app.use('/api/auth', authRouter)
 
   // OpenAPI spec & Swagger UI at /api/docs
   const openApiPath = path.resolve(process.cwd(), 'openapi.yaml')
