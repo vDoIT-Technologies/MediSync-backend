@@ -1,6 +1,7 @@
 import type { NextFunction, Request, Response } from 'express'
 import { ZodError } from 'zod'
 import { logger } from '../config/logger.js'
+import { captureException } from '../config/sentry.js'
 import { AppError } from '../utils/error.js'
 
 /**
@@ -16,6 +17,10 @@ export function errorMiddleware(
   const requestId = req.requestId ?? 'unknown'
 
   if (err instanceof AppError) {
+    if (err.statusCode >= 500) {
+      logger.error({ err, requestId, path: req.path, method: req.method }, 'Server AppError')
+      captureException(err, { requestId, path: req.path, method: req.method })
+    }
     res.status(err.statusCode).json({
       code: err.code,
       message: err.message,
@@ -43,6 +48,7 @@ export function errorMiddleware(
   }
 
   logger.error({ err, requestId, path: req.path, method: req.method }, 'Unhandled error')
+  captureException(err, { requestId, path: req.path, method: req.method })
 
   res.status(500).json({
     code: 'INTERNAL_ERROR',

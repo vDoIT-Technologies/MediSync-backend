@@ -1,0 +1,15 @@
+title = "MediSync Backend Gitleaks Config"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Allow documented local-dev placeholder defaults only"
+paths = [
+  '''^\.env\.example$''',
+]
+regexes = [
+  '''0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef''',
+  '''dev-access-secret-change-in-production''',
+  '''dev-refresh-secret-change-in-production''',
+]
