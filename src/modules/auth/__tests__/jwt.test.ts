@@ -25,7 +25,8 @@ describe('Staff JWT helpers (BE-006)', () => {
       role: 'admin',
       ttlMinutes: 15,
     })
-    const tampered = `${token.slice(0, -1)}X`
+    const lastChar = token[token.length - 1]
+    const tampered = `${token.slice(0, -1)}${lastChar === 'X' ? 'Y' : 'X'}`
     expect(verifyStaffAccessToken(tampered)).toBeNull()
 
     const expired = signStaffAccessToken({

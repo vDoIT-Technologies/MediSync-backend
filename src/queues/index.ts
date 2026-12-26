@@ -24,7 +24,7 @@ export const DEFAULT_JOB_OPTIONS: JobsOptions = {
 }
 
 export interface NotificationJobData {
-  clinicId: string
+  clinicId?: string
   template: string
   channels: Array<'whatsapp' | 'email' | 'sms'>
   recipientType: 'patient' | 'staff'
@@ -58,10 +58,12 @@ export interface WebhookJobData {
 export interface AuditJobData {
   clinicId?: string
   actorId?: string
+  actorPhone?: string
   actorRole?: string
   action: string
   resourceType: string
   resourceId?: string
+  patientId?: string
   requestId?: string
   ip?: string
 }

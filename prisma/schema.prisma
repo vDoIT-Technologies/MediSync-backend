@@ -829,17 +829,18 @@ model DataRequest {
 }
 
 model AuditLog {
-  id        String   @id @default(cuid())
-  clinicId  String?  @map("clinic_id")
-  userId    String?  @map("user_id")
-  actorRole String?  @map("actor_role")
-  action    String // view | create | update | export | login | logout | refund
-  entity    String // patient | visit | prescription | attachment | file | payment | auth
-  entityId  String?  @map("entity_id")
-  patientId String?  @map("patient_id")
-  ip        String?
-  requestId String?  @map("request_id")
-  createdAt DateTime @default(now()) @map("created_at")
+  id         String   @id @default(cuid())
+  clinicId   String?  @map("clinic_id")
+  userId     String?  @map("user_id")
+  actorPhone String?  @map("actor_phone")
+  actorRole  String?  @map("actor_role")
+  action     String // view | create | update | export | login | logout | refund
+  entity     String // patient | visit | prescription | attachment | file | payment | auth
+  entityId   String?  @map("entity_id")
+  patientId  String?  @map("patient_id")
+  ip         String?
+  requestId  String?  @map("request_id")
+  createdAt  DateTime @default(now()) @map("created_at")
 
   clinic Clinic? @relation(fields: [clinicId], references: [id])
   user   User?   @relation(fields: [userId], references: [id])

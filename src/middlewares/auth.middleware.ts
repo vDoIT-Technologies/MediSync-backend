@@ -1,17 +1,31 @@
 import type { NextFunction, Request, Response } from 'express'
 import { prisma } from '../config/db.js'
 import { toStaffUserDto, type StaffUserDto } from '../modules/auth/auth.service.js'
-import { verifyStaffAccessToken } from '../modules/auth/jwt.js'
+import { verifyPatientAccessToken, verifyStaffAccessToken } from '../modules/auth/jwt.js'
 import type { Permission } from '../modules/auth/permissions.js'
 import { AppError } from '../utils/error.js'
+
+export interface PatientAuthContext {
+  phone: string
+  clinicId: string
+}
 
 declare global {
   // eslint-disable-next-line @typescript-eslint/no-namespace
   namespace Express {
     interface Request {
       staffUser?: StaffUserDto
+      clinicId?: string
+      patientSession?: PatientAuthContext
     }
   }
+}
+
+function extractBearerToken(req: Request): string {
+  const authHeader = req.headers.authorization
+  return typeof authHeader === 'string' && authHeader.startsWith('Bearer ')
+    ? authHeader.slice('Bearer '.length).trim()
+    : ''
 }
 
 export async function requireStaffAuth(
@@ -19,11 +33,7 @@ export async function requireStaffAuth(
   _res: Response,
   next: NextFunction,
 ): Promise<void> {
-  const authHeader = req.headers.authorization
-  const token =
-    typeof authHeader === 'string' && authHeader.startsWith('Bearer ')
-      ? authHeader.slice('Bearer '.length).trim()
-      : ''
+  const token = extractBearerToken(req)
 
   if (!token) {
     throw AppError.unauthorized('Authentication required', 'UNAUTHENTICATED')
@@ -44,6 +54,45 @@ export async function requireStaffAuth(
   }
 
   req.staffUser = toStaffUserDto(user)
+  if (user.clinicId) {
+    req.clinicId = user.clinicId
+  }
+  next()
+}
+
+export async function requirePatientAuth(
+  req: Request,
+  _res: Response,
+  next: NextFunction,
+): Promise<void> {
+  const token = extractBearerToken(req)
+
+  if (!token) {
+    throw AppError.unauthorized('Authentication required', 'UNAUTHENTICATED')
+  }
+
+  const payload = verifyPatientAccessToken(token)
+  if (!payload) {
+    throw AppError.unauthorized('Session expired', 'UNAUTHENTICATED')
+  }
+
+  req.patientSession = {
+    phone: payload.phone,
+    clinicId: payload.clinicId,
+  }
+  req.clinicId = payload.clinicId
+  next()
+}
+
+/** Ensures the authenticated staff user belongs to a clinic and attaches `req.clinicId` from the token. */
+export function requireClinicScope(req: Request, _res: Response, next: NextFunction): void {
+  if (!req.staffUser) {
+    throw AppError.unauthorized('Authentication required', 'UNAUTHENTICATED')
+  }
+  if (!req.staffUser.clinicId) {
+    throw AppError.forbidden('Clinic context required', 'FORBIDDEN')
+  }
+  req.clinicId = req.staffUser.clinicId
   next()
 }
 
@@ -53,6 +102,18 @@ export function requirePermission(permission: Permission) {
       throw AppError.unauthorized('Authentication required', 'UNAUTHENTICATED')
     }
     if (!req.staffUser.permissions.includes(permission)) {
+      throw AppError.forbidden('Not allowed', 'FORBIDDEN')
+    }
+    next()
+  }
+}
+
+export function requireAnyPermission(...permissions: Permission[]) {
+  return (req: Request, _res: Response, next: NextFunction): void => {
+    if (!req.staffUser) {
+      throw AppError.unauthorized('Authentication required', 'UNAUTHENTICATED')
+    }
+    if (!permissions.some((p) => req.staffUser!.permissions.includes(p))) {
       throw AppError.forbidden('Not allowed', 'FORBIDDEN')
     }
     next()

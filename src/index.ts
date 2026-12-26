@@ -5,12 +5,14 @@ import { logger } from './config/logger.js'
 import { redis } from './config/redis.js'
 import { captureException, initSentry } from './config/sentry.js'
 import { closeAllQueues } from './queues/index.js'
+import { closeRealtime, initRealtime } from './services/realtime.service.js'
 
 async function bootstrap() {
   initSentry('medisync-api')
 
   const app = createApp()
   const server = http.createServer(app)
+  initRealtime(server)
 
   try {
     await redis.connect()
@@ -25,6 +27,7 @@ async function bootstrap() {
   const shutdown = async (signal: string) => {
     logger.info({ signal }, 'Shutting down API server')
     server.close(async () => {
+      await closeRealtime()
       await closeAllQueues()
       await redis.quit().catch(() => undefined)
       process.exit(0)

@@ -1,10 +1,25 @@
 import type { Request, Response } from 'express'
 import { env } from '../../config/env.js'
 import { sendNoContent, sendSuccess } from '../../utils/success.js'
-import type { LoginInput, TwoFactorChallengeInput, TwoFactorVerifyInput } from './auth.schemas.js'
-import { STAFF_REFRESH_COOKIE, authService, type SessionMeta } from './auth.service.js'
+import type {
+  AcceptInviteInput,
+  ForgotPasswordInput,
+  LoginInput,
+  ResetPasswordInput,
+  SignupInput,
+  TwoFactorChallengeInput,
+  TwoFactorVerifyInput,
+  UnlockInput,
+} from './auth.schemas.js'
+import {
+  STAFF_REFRESH_COOKIE,
+  STAFF_SESSION_TTL_MS,
+  authService,
+  type SessionMeta,
+} from './auth.service.js'
+import { verifyStaffAccessToken } from './jwt.js'
 
-const COOKIE_MAX_AGE_MS = env.JWT_REFRESH_TTL_HOURS * 3600_000
+const COOKIE_MAX_AGE_MS = STAFF_SESSION_TTL_MS
 
 function getSessionMeta(req: Request): SessionMeta {
   return {
@@ -85,9 +100,80 @@ export async function refreshController(req: Request, res: Response): Promise<Re
 
 export async function logoutController(req: Request, res: Response): Promise<Response> {
   const rawToken = req.cookies?.[STAFF_REFRESH_COOKIE] as string | undefined
-  await authService.logout(rawToken)
+  const authHeader = req.headers.authorization
+  const bearer =
+    typeof authHeader === 'string' && authHeader.startsWith('Bearer ')
+      ? authHeader.slice('Bearer '.length).trim()
+      : ''
+  const bearerPayload = bearer ? verifyStaffAccessToken(bearer) : null
+  await authService.logout(rawToken, bearerPayload?.sub, getSessionMeta(req))
   clearRefreshCookie(res)
   return sendNoContent(res)
+}
+
+export async function unlockController(req: Request, res: Response): Promise<Response> {
+  await authService.unlock(req.staffUser!.id, req.body as UnlockInput, getSessionMeta(req))
+  return sendNoContent(res)
+}
+
+export async function listSessionsController(req: Request, res: Response): Promise<Response> {
+  const rawToken = req.cookies?.[STAFF_REFRESH_COOKIE] as string | undefined
+  const sessions = await authService.listSessions(req.staffUser!.id, rawToken)
+  return sendSuccess(res, { sessions })
+}
+
+export async function revokeSessionController(req: Request, res: Response): Promise<Response> {
+  const rawToken = req.cookies?.[STAFF_REFRESH_COOKIE] as string | undefined
+  const sessionId = String(req.params.id ?? '')
+  const { isCurrent } = await authService.revokeSession(
+    req.staffUser!.id,
+    sessionId,
+    rawToken,
+    getSessionMeta(req),
+  )
+  if (isCurrent) {
+    clearRefreshCookie(res)
+  }
+  return sendNoContent(res)
+}
+
+export async function revokeAllSessionsController(req: Request, res: Response): Promise<Response> {
+  await authService.revokeAllSessions(req.staffUser!.id, getSessionMeta(req))
+  clearRefreshCookie(res)
+  return sendNoContent(res)
+}
+
+export async function forgotPasswordController(req: Request, res: Response): Promise<Response> {
+  await authService.forgotPassword(req.body as ForgotPasswordInput, getSessionMeta(req))
+  return sendNoContent(res)
+}
+
+export async function resetPasswordController(req: Request, res: Response): Promise<Response> {
+  await authService.resetPassword(req.body as ResetPasswordInput, getSessionMeta(req))
+  clearRefreshCookie(res)
+  return sendNoContent(res)
+}
+
+export async function signupController(req: Request, res: Response): Promise<Response> {
+  const result = await authService.signup(req.body as SignupInput, getSessionMeta(req))
+  return sendSuccess(res, result, 201)
+}
+
+export async function getInviteController(req: Request, res: Response): Promise<Response> {
+  const invite = await authService.getInvite(String(req.params.token ?? ''))
+  return sendSuccess(res, invite)
+}
+
+export async function acceptInviteController(req: Request, res: Response): Promise<Response> {
+  const result = await authService.acceptInvite(
+    String(req.params.token ?? ''),
+    req.body as AcceptInviteInput,
+    getSessionMeta(req),
+  )
+  if (result.refreshToken) {
+    setRefreshCookie(res, result.refreshToken)
+  }
+  return sendSuccess(res, result.body)
 }
 
 export async function meController(req: Request, res: Response): Promise<Response> {

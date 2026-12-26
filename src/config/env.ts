@@ -30,10 +30,15 @@ const envSchema = z.object({
   AWS_ACCESS_KEY_ID: z.string().optional(),
   AWS_SECRET_ACCESS_KEY: z.string().optional(),
 
-  // LiveKit
+  // LiveKit (optional; defaults to free P2P WebRTC + Socket.IO signalling)
   LIVEKIT_URL: z.string().default('ws://localhost:7880'),
   LIVEKIT_API_KEY: z.string().default('devkey'),
   LIVEKIT_API_SECRET: z.string().default('secret'),
+
+  // Optional TURN relay for strict NAT/firewall traversal (comma-separated URLs)
+  TURN_URLS: z.string().optional(),
+  TURN_USERNAME: z.string().optional(),
+  TURN_CREDENTIAL: z.string().optional(),
 
   // Razorpay
   RAZORPAY_KEY_ID: z.string().optional(),

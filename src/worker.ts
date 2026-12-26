@@ -1,6 +1,7 @@
 import { logger } from './config/logger.js'
 import { createBullMQConnection } from './config/redis.js'
 import { captureException, initSentry } from './config/sentry.js'
+import { createAuditProcessor } from './modules/audit/audit.service.js'
 import { QUEUE_NAMES, closeAllQueues, createQueueWorkers } from './queues/index.js'
 
 /**
@@ -14,7 +15,9 @@ async function startWorker() {
   const healthConnection = createBullMQConnection()
   await healthConnection.ping()
 
-  const workers = createQueueWorkers()
+  const workers = createQueueWorkers({
+    [QUEUE_NAMES.AUDIT]: createAuditProcessor(),
+  })
   logger.info(
     { queues: Object.values(QUEUE_NAMES) },
     'MediSync BullMQ workers connected to Redis and ready',

@@ -15,7 +15,13 @@ import { redis } from './config/redis.js'
 import { checkS3Health, type DependencyCheckStatus } from './config/s3.js'
 import { errorMiddleware } from './middlewares/error.middleware.js'
 import { requestIdMiddleware } from './middlewares/requestId.middleware.js'
+import { auditRouter } from './modules/audit/audit.routes.js'
 import { authRouter } from './modules/auth/auth.routes.js'
+import { callsRouter } from './modules/calls/calls.routes.js'
+import { clinicRouter } from './modules/clinic/clinic.routes.js'
+import { doctorsRouter } from './modules/doctors/doctors.routes.js'
+import { patientAuthRouter } from './modules/patientAuth/patientAuth.routes.js'
+import { staffRouter } from './modules/staff/staff.routes.js'
 import { AppError } from './utils/error.js'
 
 export interface ReadinessProbes {
@@ -118,6 +124,12 @@ export function createApp(options: CreateAppOptions = {}) {
 
   // Feature routes
   app.use('/api/auth', authRouter)
+  app.use('/api/calls', callsRouter)
+  app.use('/api/patient/auth', patientAuthRouter)
+  app.use('/api/audit-logs', auditRouter)
+  app.use('/api/clinic', clinicRouter)
+  app.use('/api/doctors', doctorsRouter)
+  app.use('/api/staff', staffRouter)
 
   // OpenAPI spec & Swagger UI at /api/docs
   const openApiPath = path.resolve(process.cwd(), 'openapi.yaml')
