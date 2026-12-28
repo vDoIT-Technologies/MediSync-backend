@@ -1,8 +1,10 @@
 import type { Server as HttpServer } from 'node:http'
+import { createAdapter } from '@socket.io/redis-adapter'
 import { Server as SocketIOServer, type Socket } from 'socket.io'
 import { prisma } from '../config/db.js'
 import { env } from '../config/env.js'
 import { logger } from '../config/logger.js'
+import { createBullMQConnection, redis } from '../config/redis.js'
 import { verifyCallAccessToken, verifyStaffAccessToken } from '../modules/auth/jwt.js'
 
 export type RealtimeEvent =
@@ -47,7 +49,45 @@ const ALLOWED_SIGNALS = new Set<CallSignalPayload['type']>([
   'end',
 ])
 
+const WORKER_REALTIME_CHANNEL = 'medisync:worker:realtime'
+
 let io: SocketIOServer | null = null
+let adapterPubClient: ReturnType<typeof createBullMQConnection> | null = null
+let adapterSubClient: ReturnType<typeof createBullMQConnection> | null = null
+
+export async function attachRealtimeRedisAdapter(): Promise<void> {
+  if (!io || adapterPubClient) return
+  try {
+    const pubClient = createBullMQConnection()
+    const subClient = pubClient.duplicate()
+    await Promise.all([pubClient.ping(), subClient.ping()])
+    io.adapter(createAdapter(pubClient, subClient))
+
+    // Bridge events published by BullMQ worker processes (where `io` is null)
+    const workerSub = pubClient.duplicate()
+    await workerSub.subscribe(WORKER_REALTIME_CHANNEL)
+    workerSub.on('message', (channel, raw) => {
+      if (channel !== WORKER_REALTIME_CHANNEL || !io) return
+      try {
+        const msg = JSON.parse(raw) as { room: string; event: RealtimeEvent }
+        io.to(msg.room).emit(msg.event.type, msg.event)
+      } catch (err) {
+        logger.warn({ err }, 'Failed to parse worker realtime message')
+      }
+    })
+
+    adapterPubClient = pubClient
+    adapterSubClient = workerSub
+    logger.info('Socket.IO Redis adapter attached')
+  } catch (err) {
+    logger.warn({ err }, 'Socket.IO Redis adapter not attached (continuing single-instance)')
+  }
+}
+
+function publishWorkerEvent(room: string, event: RealtimeEvent): void {
+  if (redis.status !== 'ready') return
+  redis.publish(WORKER_REALTIME_CHANNEL, JSON.stringify({ room, event })).catch(() => undefined)
+}
 
 function extractSocketToken(socket: Socket): string | null {
   const authToken = (socket.handshake.auth as { token?: unknown } | undefined)?.token
@@ -192,18 +232,30 @@ export function emitCallSignal(roomName: string, signal: CallSignalPayload): voi
 }
 
 export function emitToUser(userId: string, event: RealtimeEvent): void {
-  if (!io) return
-  io.to(`user:${userId}`).emit(event.type, event)
+  const room = `user:${userId}`
+  if (io) {
+    io.to(room).emit(event.type, event)
+    return
+  }
+  publishWorkerEvent(room, event)
 }
 
 export function emitToClinic(clinicId: string, event: RealtimeEvent): void {
-  if (!io) return
-  io.to(`clinic:${clinicId}`).emit(event.type, event)
+  const room = `clinic:${clinicId}`
+  if (io) {
+    io.to(room).emit(event.type, event)
+    return
+  }
+  publishWorkerEvent(room, event)
 }
 
 export function emitToDoctor(doctorId: string, event: RealtimeEvent): void {
-  if (!io) return
-  io.to(`doctor:${doctorId}`).emit(event.type, event)
+  const room = `doctor:${doctorId}`
+  if (io) {
+    io.to(room).emit(event.type, event)
+    return
+  }
+  publishWorkerEvent(room, event)
 }
 
 /**
@@ -226,6 +278,14 @@ export function emitSessionLogout(
 }
 
 export async function closeRealtime(): Promise<void> {
+  if (adapterSubClient) {
+    await adapterSubClient.quit().catch(() => undefined)
+    adapterSubClient = null
+  }
+  if (adapterPubClient) {
+    await adapterPubClient.quit().catch(() => undefined)
+    adapterPubClient = null
+  }
   if (!io) return
   const instance = io
   io = null

@@ -119,3 +119,46 @@ export function requireAnyPermission(...permissions: Permission[]) {
     next()
   }
 }
+
+/**
+ * Accepts either a valid staff Bearer token (with clinicId) or a patient Bearer token.
+ * Used by shared endpoints like `/api/files/presign` and `/api/files/:fileId/url`.
+ */
+export async function requireStaffOrPatientAuth(
+  req: Request,
+  _res: Response,
+  next: NextFunction,
+): Promise<void> {
+  const token = extractBearerToken(req)
+  if (!token) {
+    throw AppError.unauthorized('Authentication required', 'UNAUTHENTICATED')
+  }
+
+  const staffPayload = verifyStaffAccessToken(token)
+  if (staffPayload) {
+    const user = await prisma.user.findUnique({
+      where: { id: staffPayload.sub },
+      include: { doctor: { select: { id: true } } },
+    })
+    if (!user || user.status !== 'active' || !user.clinicId) {
+      throw AppError.unauthorized('Session expired', 'UNAUTHENTICATED')
+    }
+    req.staffUser = toStaffUserDto(user)
+    req.clinicId = user.clinicId
+    next()
+    return
+  }
+
+  const patientPayload = verifyPatientAccessToken(token)
+  if (patientPayload) {
+    req.patientSession = {
+      phone: patientPayload.phone,
+      clinicId: patientPayload.clinicId,
+    }
+    req.clinicId = patientPayload.clinicId
+    next()
+    return
+  }
+
+  throw AppError.unauthorized('Session expired', 'UNAUTHENTICATED')
+}

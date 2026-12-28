@@ -15,12 +15,24 @@ import { redis } from './config/redis.js'
 import { checkS3Health, type DependencyCheckStatus } from './config/s3.js'
 import { errorMiddleware } from './middlewares/error.middleware.js'
 import { requestIdMiddleware } from './middlewares/requestId.middleware.js'
+import {
+  appointmentsRouter,
+  walkInRouter,
+} from './modules/appointments/appointments.routes.js'
 import { auditRouter } from './modules/audit/audit.routes.js'
 import { authRouter } from './modules/auth/auth.routes.js'
 import { callsRouter } from './modules/calls/calls.routes.js'
 import { clinicRouter } from './modules/clinic/clinic.routes.js'
 import { doctorsRouter } from './modules/doctors/doctors.routes.js'
+import { filesRouter, publicFilesRouter } from './modules/files/files.routes.js'
 import { patientAuthRouter } from './modules/patientAuth/patientAuth.routes.js'
+import { patientsRouter } from './modules/patients/patients.routes.js'
+import {
+  patientBookingRouter,
+  publicClinicsRouter,
+} from './modules/publicBooking/publicBooking.routes.js'
+import { schedulesRouter } from './modules/schedules/schedules.routes.js'
+import { slotsRouter } from './modules/slots/slots.routes.js'
 import { staffRouter } from './modules/staff/staff.routes.js'
 import { AppError } from './utils/error.js'
 
@@ -126,9 +138,18 @@ export function createApp(options: CreateAppOptions = {}) {
   app.use('/api/auth', authRouter)
   app.use('/api/calls', callsRouter)
   app.use('/api/patient/auth', patientAuthRouter)
+  app.use('/api/patient', patientBookingRouter)
   app.use('/api/audit-logs', auditRouter)
   app.use('/api/clinic', clinicRouter)
   app.use('/api/doctors', doctorsRouter)
+  app.use('/api/doctors', schedulesRouter)
+  app.use('/api/slots', slotsRouter)
+  app.use('/api/appointments', appointmentsRouter)
+  app.use('/api/walk-in', walkInRouter)
+  app.use('/api/patients', patientsRouter)
+  app.use('/api/files', filesRouter)
+  app.use('/api/public/files', publicFilesRouter)
+  app.use('/api/public/clinics', publicClinicsRouter)
   app.use('/api/staff', staffRouter)
 
   // OpenAPI spec & Swagger UI at /api/docs

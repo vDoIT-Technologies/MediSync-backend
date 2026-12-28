@@ -5,7 +5,11 @@ import { logger } from './config/logger.js'
 import { redis } from './config/redis.js'
 import { captureException, initSentry } from './config/sentry.js'
 import { closeAllQueues } from './queues/index.js'
-import { closeRealtime, initRealtime } from './services/realtime.service.js'
+import {
+  attachRealtimeRedisAdapter,
+  closeRealtime,
+  initRealtime,
+} from './services/realtime.service.js'
 
 async function bootstrap() {
   initSentry('medisync-api')
@@ -16,6 +20,7 @@ async function bootstrap() {
 
   try {
     await redis.connect()
+    await attachRealtimeRedisAdapter()
   } catch (err) {
     logger.warn({ err }, 'Redis not reachable at startup (continuing in degraded mode)')
   }
