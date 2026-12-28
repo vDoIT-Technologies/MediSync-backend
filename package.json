@@ -17,14 +17,20 @@
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
     "prisma:migrate:deploy": "prisma migrate deploy",
-    "prisma:seed": "tsx prisma/seed.ts"
+    "prisma:seed": "tsx prisma/seed.ts",
+    "chat:smoke": "tsx src/features/ai/smoke.ts"
   },
   "dependencies": {
+    "@ai-sdk/anthropic": "^4.0.129",
+    "@ai-sdk/google": "^4.0.149",
+    "@ai-sdk/openai": "^4.0.145",
+    "@ai-sdk/xai": "^5.0.70",
     "@aws-sdk/client-s3": "^3.1189.0",
     "@aws-sdk/s3-request-presigner": "^3.1197.0",
     "@prisma/client": "^6.4.1",
     "@sentry/node": "^11.26.0",
     "@socket.io/redis-adapter": "^8.3.0",
+    "ai": "^7.1.21",
     "argon2": "^0.41.1",
     "bullmq": "^5.41.2",
     "cookie-parser": "^1.4.7",

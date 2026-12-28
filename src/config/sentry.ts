@@ -4,7 +4,7 @@ import { env } from './env.js'
 import { logger } from './logger.js'
 
 const SENSITIVE_KEY_PATTERN =
-  /^(authorization|cookie|set-cookie|x-api-key|password|otp|code|totpcode|totpsecret|secret|token|accesstoken|refreshtoken|name|patientname|doctorname|fullname|phone|mobile|email|diagnosis|notes|complaints|examination|allergies|conditions|prescription|medicines|dob|dateofbirth|address|body|requestbody|reqbody)$/i
+  /^(authorization|cookie|set-cookie|x-api-key|password|otp|code|totpcode|totpsecret|secret|token|accesstoken|refreshtoken|name|patientname|doctorname|fullname|phone|mobile|email|diagnosis|notes|complaints|examination|allergies|conditions|prescription|medicines|dob|dateofbirth|address|body|requestbody|reqbody|message|reply|conversationid|llm_api_key)$/i
 
 const SENSITIVE_QUERY_PARAM_PATTERN =
   /^(name|patientName|doctorName|phone|mobile|email|otp|code|token|diagnosis|notes|q|search)$/i

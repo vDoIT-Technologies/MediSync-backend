@@ -51,3 +51,9 @@ Configure these in **Settings → Secrets and variables → Actions** (or the `d
 - Docker and Docker Compose installed, with `DEV_SSH_USER` permitted to run `docker compose`.
 - Repository cloned at `DEV_DEPLOY_PATH` on branch `dev`.
 - Server `.env` file present at `${DEV_DEPLOY_PATH}/.env` (never committed; copied from `.env.example` with real secrets).
+
+## Patient Chatbot (AI)
+
+- Set `CHATBOT_ENABLED=true` and `LLM_API_KEY` in `.env` (provider is auto-detected from key prefix, or set `LLM_PROVIDER=openai|gemini|anthropic|xai` and optional `LLM_MODEL`).
+- Smoke test with one harmless API call: `npm run chat:smoke`
+- Manual safety checklist: see [CHATBOT_MANUAL_CHECKLIST.md](./CHATBOT_MANUAL_CHECKLIST.md).

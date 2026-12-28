@@ -33,6 +33,10 @@ const SENSITIVE_FIELDS = [
   'dob',
   'dateOfBirth',
   'address',
+  'message',
+  'reply',
+  'conversationId',
+  'LLM_API_KEY',
 ] as const
 
 export const LOGGER_REDACT_PATHS: string[] = [

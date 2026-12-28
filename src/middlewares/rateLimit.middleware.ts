@@ -68,7 +68,10 @@ function incrementMemory(bucketKey: string, windowMs: number): { count: number; 
  * Creates an Express middleware enforcing one or more fixed-window rate limit rules.
  * Uses Redis when connected and falls back to an in-memory map if Redis is unavailable.
  */
-export function createRateLimiter(rules: RateLimitRule[]) {
+export function createRateLimiter(
+  rules: RateLimitRule[],
+  errorCode = 'TOO_MANY_ATTEMPTS',
+) {
   return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     for (const rule of rules) {
       const rawKey = rule.key(req)
@@ -83,7 +86,7 @@ export function createRateLimiter(rules: RateLimitRule[]) {
         res.setHeader('Retry-After', String(retryAfterSec))
         throw AppError.tooManyRequests(
           'Too many attempts. Please wait a few minutes.',
-          'TOO_MANY_ATTEMPTS',
+          errorCode,
         )
       }
     }

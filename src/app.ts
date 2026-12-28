@@ -22,6 +22,7 @@ import {
 import { auditRouter } from './modules/audit/audit.routes.js'
 import { authRouter } from './modules/auth/auth.routes.js'
 import { callsRouter } from './modules/calls/calls.routes.js'
+import { patientChatRouter, publicChatRouter } from './modules/chat/chat.routes.js'
 import { clinicRouter } from './modules/clinic/clinic.routes.js'
 import { doctorsRouter } from './modules/doctors/doctors.routes.js'
 import { filesRouter, publicFilesRouter } from './modules/files/files.routes.js'
@@ -139,6 +140,7 @@ export function createApp(options: CreateAppOptions = {}) {
   app.use('/api/calls', callsRouter)
   app.use('/api/patient/auth', patientAuthRouter)
   app.use('/api/patient', patientBookingRouter)
+  app.use('/api/patient', patientChatRouter)
   app.use('/api/audit-logs', auditRouter)
   app.use('/api/clinic', clinicRouter)
   app.use('/api/doctors', doctorsRouter)
@@ -150,6 +152,7 @@ export function createApp(options: CreateAppOptions = {}) {
   app.use('/api/files', filesRouter)
   app.use('/api/public/files', publicFilesRouter)
   app.use('/api/public/clinics', publicClinicsRouter)
+  app.use('/api/public/clinics', publicChatRouter)
   app.use('/api/staff', staffRouter)
 
   // OpenAPI spec & Swagger UI at /api/docs

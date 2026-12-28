@@ -50,6 +50,50 @@ const envSchema = z.object({
 
   // Logging
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
+
+  // Patient Chatbot (AI)
+  CHATBOT_ENABLED: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((v) => v === 'true'),
+  LLM_API_KEY: z.string().optional().transform((v) => (v?.trim() ? v.trim() : undefined)),
+  LLM_PROVIDER: z
+    .string()
+    .optional()
+    .transform((v) => (v?.trim() ? v.trim() : undefined))
+    .pipe(z.enum(['openai', 'gemini', 'anthropic', 'xai']).optional()),
+  LLM_MODEL: z.string().optional().transform((v) => (v?.trim() ? v.trim() : undefined)),
+  CHAT_DAILY_LIMIT_PER_CLINIC: z.coerce.number().int().positive().default(500),
+})
+.superRefine((data, ctx) => {
+  if (!data.CHATBOT_ENABLED) return
+
+  if (!data.LLM_API_KEY) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['LLM_API_KEY'],
+      message: 'LLM_API_KEY is required when CHATBOT_ENABLED=true',
+    })
+    return
+  }
+
+  if (!data.LLM_PROVIDER) {
+    const key = data.LLM_API_KEY
+    const detected =
+      key.startsWith('sk-ant-') ||
+      key.startsWith('xai-') ||
+      key.startsWith('AIza') ||
+      key.startsWith('AQ.') ||
+      key.startsWith('sk-')
+    if (!detected) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['LLM_PROVIDER'],
+        message:
+          'Could not detect provider from LLM_API_KEY prefix. Please set LLM_PROVIDER (openai | gemini | anthropic | xai).',
+      })
+    }
+  }
 })
 
 const parsed = envSchema.safeParse(process.env)

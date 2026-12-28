@@ -4943,6 +4943,126 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiError'
+  /public/clinics/{slug}/chat/config:
+    get:
+      operationId: get_public_clinics_slug_chat_config
+      summary: Whether the patient chatbot is enabled for this clinic
+      tags:
+      - Chat
+      security: []
+      parameters:
+      - name: slug
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  enabled:
+                    type: boolean
+                required:
+                - enabled
+        '404':
+          description: Clinic not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /public/clinics/{slug}/chat:
+    post:
+      operationId: post_public_clinics_slug_chat
+      summary: Public clinic patient chatbot (visitors)
+      tags:
+      - Chat
+      security: []
+      parameters:
+      - name: slug
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChatRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChatResponse'
+        '404':
+          description: CHAT_DISABLED or clinic not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '429':
+          description: RATE_LIMITED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '503':
+          description: CHAT_UNAVAILABLE
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /patient/chat:
+    post:
+      operationId: post_patient_chat
+      summary: Authenticated patient portal chatbot (includes family appointments)
+      tags:
+      - Chat
+      security:
+      - patientBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChatRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChatResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          description: CHAT_DISABLED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '429':
+          description: RATE_LIMITED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '503':
+          description: CHAT_UNAVAILABLE
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
 components:
   securitySchemes:
     staffBearer:
@@ -4961,6 +5081,67 @@ components:
       name: ms_staff_rt
       description: httpOnly refresh cookie (ms_patient_rt for patients)
   schemas:
+    ChatRequest:
+      type: object
+      properties:
+        conversationId:
+          type: string
+        message:
+          type: string
+          minLength: 1
+          maxLength: 500
+      required:
+      - message
+    ChatAction:
+      oneOf:
+      - type: object
+        properties:
+          kind:
+            type: string
+            enum: [BOOK]
+          doctorId:
+            type: string
+          day:
+            type: string
+            format: date
+          start:
+            type: string
+            format: date-time
+          type:
+            type: string
+            enum: [clinic, video]
+        required: [kind, doctorId, day, start, type]
+      - type: object
+        properties:
+          kind:
+            type: string
+            enum: [JOIN_CALL]
+          appointmentId:
+            type: string
+        required: [kind, appointmentId]
+      - type: object
+        properties:
+          kind:
+            type: string
+            enum: [MANAGE]
+          appointmentId:
+            type: string
+        required: [kind, appointmentId]
+    ChatResponse:
+      type: object
+      properties:
+        conversationId:
+          type: string
+        reply:
+          type: string
+        actions:
+          type: array
+          items:
+            $ref: '#/components/schemas/ChatAction'
+      required:
+      - conversationId
+      - reply
+      - actions
     ApiError:
       type: object
       properties:
